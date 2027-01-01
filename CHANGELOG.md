@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Play missions with sound, music and Vulkan graphics. Pause audio with the game and toggle sound in the side panel.
+- Switch between clear visibility and mission fog without saving a weather change.
+- Match the simulation clock to elapsed time and show the active renderer and frame rate.
+- Handle friendly casualties and delayed failure dialogue in solo tests.
+- Filter model textures and remove the extra layer of haze from the editing view.
+- Keep long mission names and status text clear of controls on narrow screens.
+
 ## [0.2.0](docs/releases/0.2.0.md)
 
 - Open a BHD installation by selecting or dropping the game folder. Reconnect terrain and models without replacing the objects or waypoints in a loose BMS.

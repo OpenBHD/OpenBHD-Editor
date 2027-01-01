@@ -6,7 +6,10 @@
 
 #ifdef OPENBHD_ENGINE
 #include "session.hpp"
+#include "play_renderer.hpp"
+#include "audio_sdl.hpp"
 #include "hud.hpp"
+#include "debrief.hpp"
 #include "terrain_edits.hpp"
 
 namespace {
@@ -52,6 +55,22 @@ struct Simulation::Impl final : bhd::EventRuntime::Observer {
   std::optional<bhd::Hud> hud;
   std::string equipped;
   bhd::Mission map;
+  PlayRenderer renderer;
+  std::string missionCode;
+  bool clear = false, audioPaused = false;
+  double endAge = 0;
+  std::optional<bhd::Debrief> failure;
+  using Audio = bhd::audio::GameAudio<bhd::audio::SDLDevice>;
+  std::unique_ptr<Audio> audio;
+  std::string soundProfile;
+  double variableTime = 0;
+  int fixedSteps = 0;
+  void equipSound() {
+    if (audio && soundProfile != session.rifle.profile.primary) {
+      audio->equip(archive.parent_path(), session.rifle.profile);
+      soundProfile = session.rifle.profile.primary;
+    }
+  }
   void advance(const Input &input, bhd::Action action) {
     ++state.tick;
     auto c = session.input(action);
@@ -66,14 +85,26 @@ struct Simulation::Impl final : bhd::EventRuntime::Observer {
       session.apply(terrain, c);
       c = session.input(bhd::Action::Frame);
     }
-    c.dt = interval;
+    c.dt = input.seconds;
+    if (c.dt == interval)
+      ++fixedSteps;
+    else
+      variableTime += c.dt;
+    state.seconds = fixedSteps * interval + variableTime;
     c.forward = input.forward;
     c.right = input.right;
     c.lean = input.lean;
     c.held = input.held;
     c.pressed = input.pressed;
     c.sight = input.sight;
-    session.apply(terrain, c);
+    const bool fired = session.apply(terrain, c);
+    if (audio) {
+      equipSound();
+      audio->frame(archive.parent_path(), bhd::audio::missionCue(session, missionCode), false, audioPaused);
+      audio->tick(session.player, session.scene.shots());
+      audio->weapon(fired, session.rifle.held && !session.ended());
+      audio->speak(session.player, session.scene.positions(), session.scene.voices());
+    }
   }
   int breakpoint = -1;
   std::deque<std::pair<int, int>> history;
@@ -102,7 +133,6 @@ struct Simulation::Impl final : bhd::EventRuntime::Observer {
   void inspect() {
     const auto &player = session.player;
     const auto &events = session.scene.missionEvents();
-    state.seconds = state.tick * interval;
     state.x = player.x;
     state.y = player.y;
     state.z = player.z;
@@ -113,7 +143,7 @@ struct Simulation::Impl final : bhd::EventRuntime::Observer {
     state.aim = session.rifle.aim;
     state.night = session.scene.nightVision;
     state.carrier = player.carrier;
-    state.ended = session.ended() || state.tick >= maxTicks;
+    state.ended = session.ended() || state.seconds >= maxTicks * interval;
     state.result = int(events.result);
     state.fired = int(events.fired);
     state.unsupported = int(events.unsupported);
@@ -161,7 +191,7 @@ bhd::Mission Simulation::snapshot(const std::filesystem::path &game,
 void Simulation::begin(const std::filesystem::path &game, const std::string &base,
                        const editor::Document &doc, const std::string &script,
                        const std::vector<uint8_t> &land, int start,
-                       const std::vector<uint8_t> &models) {
+                       const std::vector<uint8_t> &models, bool vulkan) {
   if (models.size() > 64 * 1024 * 1024)
     throw std::runtime_error("Model overrides exceed 64 MiB");
   auto mission = snapshot(game, base, doc, script, land, start);
@@ -170,7 +200,9 @@ void Simulation::begin(const std::filesystem::path &game, const std::string &bas
   next->state.events.resize(mission.events.size());
   next->terrain = bhd::loadTerrain(game, mission);
   Scope scope(next.get());
-  next->session.begin(game, mission, next->terrain, false);
+  next->missionCode = base;
+  next->renderer.start(vulkan);
+  next->session.begin(game, mission, next->terrain, next->renderer.accelerated());
   next->archive = game / "localres.pff";
   // Use live positions for the minimap. Keep just the metadata the HUD needs.
   next->map.title = mission.title;
@@ -198,7 +230,7 @@ const Simulation::State &Simulation::step(int ticks, int breakpoint) {
   s.state.hit = false;
   try {
     for (int i = 0;
-         i < ticks && !s.state.hit && !s.session.ended() && s.state.tick < maxTicks;
+         i < ticks && !s.state.hit && !s.session.ended() && s.state.seconds < maxTicks * interval;
          ++i) {
       s.advance({}, bhd::Action::Frame);
     }
@@ -234,8 +266,53 @@ std::vector<uint32_t> Simulation::capture(int width, int height) {
   return pixels;
 }
 
+// Explicit opt-in keeps the debugger and unattended MCP runs silent.
+void Simulation::enableAudio() {
+  state();
+  if (!impl->audio && !bhd::audio::muted()) {
+    impl->audio = std::make_unique<Impl::Audio>(impl->archive.parent_path());
+    impl->equipSound();
+    impl->audio->frame(impl->archive.parent_path(), impl->missionCode, false, false);
+    auto &session = impl->session;
+    impl->audio->speak(session.player, session.scene.positions(), session.scene.voices());
+  }
+}
+void Simulation::pauseAudio(bool paused) {
+  if (impl && impl->audio) {
+    impl->audioPaused = paused;
+    impl->audio->sync(paused);
+  }
+}
+bool Simulation::hasAudio() const { return impl && impl->audio; }
+bool Simulation::closing() const {
+  return impl && impl->session.ended() && impl->endAge < 9.;
+}
+void Simulation::advanceEnd(double seconds) {
+  if (!closing() || !std::isfinite(seconds) || seconds <= 0) return;
+  auto &s = *impl;
+  auto &session = s.session;
+  Scope scope(&s);
+  if (!s.endAge && session.scene.missionEvents().result != bhd::EventRuntime::Result::BlueWin) {
+    try {
+      s.failure.emplace(s.archive.parent_path(), false);
+    } catch (const std::runtime_error &) {
+      // An incomplete installation can still show the final game frame.
+    }
+  }
+  for (double remaining = std::min(.25, seconds); remaining > 0;) {
+    double dt = std::min(.05, remaining);
+    session.scene.move(session.player, s.terrain, dt, 0, 0, 0);
+    if (s.audio)
+      s.audio->speak(session.player, session.scene.positions(), session.scene.voices());
+    s.endAge += dt;
+    remaining -= dt;
+  }
+  s.inspect();
+}
 void Simulation::play(const Input &input) {
   state();
+  if (!(input.seconds >= .001 && input.seconds <= .25))
+    throw std::runtime_error("Play frames must last between 1 and 250 ms");
   for (int v : {input.forward, input.right, input.lean})
     if (v < -1 || v > 1)
       throw std::runtime_error("Movement input must be -1, 0 or 1");
@@ -249,13 +326,24 @@ void Simulation::play(const Input &input) {
   s.breakpoint = -1;
   s.state.hit = false;
   try {
-    s.advance(input, action);
+    // The engine clamps long steps. Split slow frames and consume button edges once.
+    const int parts = int(std::ceil(input.seconds / interval));
+    Input step = input;
+    step.seconds /= parts;
+    step.yaw /= parts;
+    step.pitch /= parts;
+    for (int i = 0; i < parts && !s.session.ended(); ++i) {
+      s.advance(step, i ? bhd::Action::Frame : action);
+      step.pressed = false;
+    }
     s.inspect();
   } catch (...) {
     stop();
     throw;
   }
 }
+bool Simulation::accelerated() const { return impl && impl->renderer.accelerated(); }
+void Simulation::clearPreview(bool enabled) { if (impl) impl->clear = enabled; }
 void Simulation::render(std::vector<uint32_t> &pixels, int width, int height, RenderTiming *timing) {
   state();
   dimensions(width, height);
@@ -270,12 +358,21 @@ void Simulation::render(std::vector<uint32_t> &pixels, int width, int height, Re
     implState.equipped = gun.profile.primary;
   }
   pixels.resize(size_t(width) * height);
+  if (implState.failure && implState.endAge >= implState.failure->reveal()) {
+    implState.failure->draw(pixels.data(), width, height, {}, implState.endAge);
+    for (auto &pixel : pixels) pixel |= 0xff000000;
+    if (timing) *timing = {};
+    return;
+  }
   using Clock=std::chrono::steady_clock;
   bhd::DrawTimes measured;
   auto start = timing ? Clock::now() : Clock::time_point{};
   auto angle = gun.angle(session.pitch);
-  scene.draw(terrain, player, angle, gun.zoom(), width, height, pixels.data(),
-             gun.reload / bhd::Rifle::reloadTime,false,nullptr,timing?&measured:nullptr);
+  implState.renderer.render([&](bhd::MeshSink *meshes) {
+    scene.draw(terrain, player, angle, gun.zoom(), width, height, pixels.data(),
+               gun.reload / bhd::Rifle::reloadTime, false, nullptr, timing ? &measured : nullptr,
+               true, meshes, implState.clear);
+  });
   auto drawn=timing?Clock::now():Clock::time_point{};
   implState.hud->draw(pixels.data(), width, height, implState.map, player, terrain, gun,
                       scene.status, &scene.positions(), scene.waypoint(), scene.world(),
@@ -304,13 +401,20 @@ namespace {
 void Simulation::begin(const std::filesystem::path &, const std::string &,
                        const editor::Document &, const std::string &,
                        const std::vector<uint8_t> &, int,
-                       const std::vector<uint8_t> &) {
+                       const std::vector<uint8_t> &, bool) {
   unavailable();
 }
 const Simulation::State &Simulation::state() const { unavailable(); }
 const Simulation::State &Simulation::step(int, int) { unavailable(); }
 std::optional<Simulation::Actor> Simulation::watch(int) const { unavailable(); }
 std::vector<uint32_t> Simulation::capture(int, int) { unavailable(); }
+bool Simulation::accelerated() const { return false; }
+void Simulation::clearPreview(bool) {}
+bool Simulation::hasAudio() const { return false; }
+bool Simulation::closing() const { return false; }
+void Simulation::advanceEnd(double) {}
+void Simulation::enableAudio() { unavailable(); }
+void Simulation::pauseAudio(bool) {}
 void Simulation::play(const Input &) { unavailable(); }
 void Simulation::render(std::vector<uint32_t> &, int, int, RenderTiming *) { unavailable(); }
 #endif

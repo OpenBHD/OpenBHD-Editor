@@ -46,6 +46,30 @@ int main() {
     };
     draw();
     assert(app.menuHeads.size() == 11);
+    const auto source = app.source;
+    app.source = std::string(96, 'W') + ".bms";
+    app.liveMcp = true;
+    for (int w : {960, 1024, 1149, 1150, 1280, 1366, 1600}) {
+      for (bool right : {false, true}) {
+        app.panelRight = right;
+        app.preferredSide = right ? w : 252;
+        c = {w, 640, std::vector<uint32_t>(w * 640)};
+        draw();
+        for (const auto &hit : app.hits) {
+          auto box = hit.box;
+          assert(box.x >= 0 && box.y >= 0 && box.x + box.w <= w &&
+                 box.y + box.h <= c.h - 27);
+          for (const auto &other : app.hits)
+            if (&hit != &other)
+              assert(!SDL_HasRectIntersection(&box, &other.box));
+        }
+      }
+    }
+    app.panelRight = app.liveMcp = false;
+    app.preferredSide = 260;
+    app.source = source;
+    c = {960, 640, std::vector<uint32_t>(960 * 640)};
+    draw();
     for (int i = 0; i < 6; ++i) {
       app.theme = i;
       app.savedPalette = colors[i];

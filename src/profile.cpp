@@ -72,7 +72,7 @@ void Profile::sample() {
       }
       game = std::make_shared<Simulation>();
       game->begin(editor->game, editor->base, *doc, editor->script.content(),
-                  view->landBytes(), 1, models);
+                  view->landBytes(), 1, models, preview::active() == preview::Backend::Vulkan);
       game->render(preview.pixels, 640, 360);
       loadMs = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
     }
@@ -169,10 +169,12 @@ void Profile::draw(Canvas &c, const Palette &p) {
   rect(1, 1, width - 2, 34, p.active);
   drawIcon(c, "Benchmark", originX + 11, originY + 10, p.accent);
   text(36, 10, "Performance", p.accent, true);
-  text(170, 10,
-       (mission ? "Game simulation" : preview::name() + " orbit") +
-           string("     640 x 360"),
-       p.text);
+  string mode = preview::name() + " orbit";
+#ifdef OPENBHD_ENGINE
+  if (mission)
+    mode = game && game->accelerated() ? "Vulkan mission" : "Software mission";
+#endif
+  text(170, 10, mode + "     640 x 360", p.text);
   button(535, 5, 115, "Editor orbit", !mission);
   button(655, 5, 120, "Mission", mission, bool(editor));
   button(780, 5, 72, to_string(target) + " FPS");

@@ -93,7 +93,11 @@ int main() {
   }
   t.draw(c, colors[5], true);
   key(SDLK_RETURN);
-  assert(slots().size() == 28);
+  for (int w : {960, 1024, 1150, 1280, 1366, 1440, 1920}) {
+    c.w = w;
+    assert(slots().size() == 28);
+  }
+  c.w = 960;
   t.open();
   t.draw(c, colors[5], true);
   click(588, 100, 386);

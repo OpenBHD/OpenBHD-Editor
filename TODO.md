@@ -26,7 +26,7 @@ Start with the [current capabilities](STATUS.md) and [test instructions](docs/te
 - [ ] **M2** Compare vehicle orders in Classic and OpenBHD. Test single actors, groups, loop boundaries, overlapping arrival radii, holds and timed resumes. Check the order fires once and show conflicting scripts in the inspector.
 - [ ] **M3** Verify navigation on steep ground, bridges, buildings and shallow water. Compare generated paths with actual patrols. Add fixtures for one-way links, disconnected islands and rotated obstacles.
 - [ ] **M4** Compare event traces and WAC commands against the original missions. Flag unsupported actions in the debugger with their event number. Keep unknown records intact on save.
-- [ ] **M5** Review every intro and outro with subtitles and audio. Test skipping, missing voice files and transitions back to player control. Add a mute switch before enabling sound in the preview.
+- [ ] **M5** Review every intro and outro with subtitles and audio. Test skipping, missing voice files and transitions back to player control. Compare cue timing against Classic.
 - [ ] **M6** Add private multiplayer playtests. Start two to four isolated clients, verify shared objectives and checkpoints, then check reconnect, death and spectator behavior. Stop child processes when the session closes.
 
 ## Art and rendering

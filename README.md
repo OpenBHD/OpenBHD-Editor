@@ -38,7 +38,7 @@ Press **F7** to try your current edits or **Shift+F7** to start fullscreen. Clic
 | --- | --- |
 | [![Object tree beside perspective and map views](docs/classic.webp)](docs/classic.webp) | [![Marka Breakdown from the mounted gun with the objective monitor open](docs/playtest.webp)](docs/playtest.webp) |
 
-The embedded simulation is silent and single-player. See [playtest controls](docs/guide.md#playtest-a-mission) and [navigation tools](docs/navigation.md).
+The development build adds Vulkan rendering and sound to solo playtests. The 0.2.0 download still uses software rendering and has no playtest audio. See [playtest controls](docs/guide.md#playtest-a-mission) and [navigation tools](docs/navigation.md).
 
 To watch two locations at once, choose **Dual cameras** in **Window**. Save up to three [workspace layouts](docs/guide.md#arrange-the-workspace) with different pane sizes, minimap positions and tool panels.
 
@@ -89,12 +89,12 @@ The optional [MCP server](MCP.md) can inspect missions, take screenshots and edi
 
 ## Build on Linux
 
-Clone [OpenBHD](https://github.com/OpenBHD/OpenBHD) beside this checkout. On Ubuntu 26.04 run
+Clone [OpenBHD](https://github.com/OpenBHD/OpenBHD) and [OpenBHD-Renderer](https://github.com/OpenBHD/OpenBHD-Renderer) beside this checkout. On Ubuntu 26.04 run
 
 ```sh
-sudo apt install git curl g++ glslang-tools pkg-config libsdl3-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core
+sudo apt install git python3 curl g++ glslang-tools pkg-config libsdl3-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core
 sh tools/fetch_json.sh deps
-OPENBHD_ENGINE=../OpenBHD JSON_INCLUDE=deps sh build.sh
+OPENBHD_ENGINE=../OpenBHD OPENBHD_RENDERER=../OpenBHD-Renderer JSON_INCLUDE=deps sh build.sh
 sh test.sh
 dist/OpenBHD-Editor "/path/to/game" BH01
 ```
@@ -104,14 +104,14 @@ dist/OpenBHD-Editor "/path/to/game" BH01
 In an MSYS2 UCRT64 shell, install the 64-bit GCC toolchain, curl and tar. Use the same sibling checkouts.
 
 ```sh
-pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-glslang curl tar
+pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-glslang python curl tar
 sh tools/fetch_sdl_mingw.sh sdk
 sh tools/fetch_json.sh deps
-OPENBHD_ENGINE=../OpenBHD JSON_INCLUDE=deps SDL3_MINGW=sdk/x86_64-w64-mingw32 sh build.sh
+OPENBHD_ENGINE=../OpenBHD OPENBHD_RENDERER=../OpenBHD-Renderer JSON_INCLUDE=deps SDL3_MINGW=sdk/x86_64-w64-mingw32 sh build.sh
 dist/OpenBHD-Editor.exe "C:/Games/Delta Force Black Hawk Down" BH01
 ```
 
-Vulkan builds require `glslangValidator` on your path. Set `GPU=1` to require it or `GPU=0 OPENGL=0` for software only. Keep the shader files beside the executable.
+Vulkan builds require `glslangValidator` on your path. Set `GPU=1` to require it or `GPU=0 OPENGL=0` for software only. Keep the shader files beside the executable. Omit `OPENBHD_RENDERER` for software playtests.
 
 For FBX and other optional formats, run `sh tools/build_assimp.sh deps/assimp` and set `ASSIMP_ROOT` to the absolute path of that directory before building.
 
