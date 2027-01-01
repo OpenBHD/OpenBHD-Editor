@@ -7,14 +7,14 @@ static string fold(string s) {
   return s;
 }
 void Editor::objectList(int y, int bottom) {
-  rect(8, y, 225, 26, searching ? p.active : p.field);
+  rect(8, y, side - 22, 26, searching ? p.active : p.field);
   label(14, y + 5,
         query.empty() && !searching ? "Find model, type or SSN"
                                     : query + (searching ? "_" : ""),
-        p.muted, false, 210);
-  hits.push_back({{8, y, 225, 26}, [this] { searching = true; }});
+        p.muted, false, side - 36);
+  hits.push_back({{8, y, side - 22, 26}, [this] { searching = true; }});
   y += 31;
-  rect(8, y, 225, bottom - y - 10, p.field);
+  rect(8, y, side - 22, bottom - y - 10, p.field);
   std::set<int> types;
   const auto needle = fold(query);
   int count = 0;
@@ -32,7 +32,7 @@ void Editor::objectList(int y, int bottom) {
       continue;
     if (count++ < scroll || y + 24 > bottom - 8)
       continue;
-    button(8, y, 224, 24, title, "row" + to_string(i),
+    button(8, y, side - 23, 24, title, "row" + to_string(i),
            library ? i == placing
                    : i == sel || std::find(group.begin(), group.end(), i) !=
                                      group.end(),

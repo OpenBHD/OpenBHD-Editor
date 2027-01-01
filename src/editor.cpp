@@ -1,6 +1,8 @@
 #include "atomic.hpp"
+#include "auxiliary.hpp"
 #include "campaign.hpp"
 #include "interface.hpp"
+#include "renderer.hpp"
 void Editor::focus() {
   if (selected()) {
     auto &o = object();
@@ -11,6 +13,14 @@ void Editor::title() {
   setTitle((dirty() ? "* " : "") + source + "   |   OpenBHD Mission Editor");
 }
 void Editor::reset() {
+  closeAuxiliary();
+  if (!game.empty() && !prefs.empty() && hasScene && !base.empty()) {
+    try {
+      writeAtomic(prefs.parent_path() / "campaign-root.txt", game.u8string());
+    } catch (const std::exception
+                 &) { /* A read-only profile can still open a campaign. */
+    }
+  }
   profile = Profile{};
   events = Events{};
   eventPanel = findPanel = false;
@@ -48,7 +58,7 @@ void Editor::opened(const string &s) {
   if (found)
     scene.load(cache);
   string code;
-  if (!game.empty()) {
+  {
     auto meta = file;
     meta += ".base";
     char data[5] = {};
@@ -56,7 +66,11 @@ void Editor::opened(const string &s) {
         std::ifstream(meta, std::ios::binary).read(data, 4)) {
       editor::Document original;
       code.assign(data, 4);
-      found = importCampaign(game, code, original, scene);
+      if (code.find_first_not_of("0123456789", 2) != string::npos ||
+          (code.substr(0, 2) != "BH" && code.substr(0, 2) != "TS"))
+        throw std::runtime_error("Invalid campaign base record");
+      if (!found && !game.empty())
+        found = importCampaign(game, code, original, scene);
     }
   }
   scene.loadLand(file);
@@ -158,8 +172,11 @@ void Editor::applyField() {
     if (n != entry.size() || !std::isfinite(v))
       throw std::runtime_error("Enter a number");
     auto o = object();
-    doc.edit(sel, field == 0 ? v : o.x, field == 1 ? v : o.y,
-             field == 2 ? v : o.z, field == 3 ? v : o.heading);
+    if (field >= 4)
+      editProperty(v);
+    else
+      doc.edit(sel, field == 0 ? v : o.x, field == 1 ? v : o.y,
+               field == 2 ? v : o.z, field == 3 ? v : o.heading);
   }
   field = -1;
   entry.clear();
@@ -188,6 +205,8 @@ void Editor::action(string s) {
     }
     ++i;
   }
+  if (s == "Vulkan" || s == "OpenGL" || s == "Software")
+    return preview::change(s);
   if (s == "Customize...") {
     appearance.open(theme, savedPalette, prefs);
     return;
@@ -223,13 +242,28 @@ void Editor::action(string s) {
     return requestOpen();
   if (s == "Exit")
     return requestQuit();
-  if (s == "Controls") {
-    notice = "Ctrl+O Open    Ctrl+S Save    Ctrl+D Duplicate    Ctrl+Z Undo    "
-             "F Focus    G Grid    Del Delete";
-    return;
+  if (s == "Controls")
+    return bindings.open();
+  if (s == "Welcome" || s == "Tutorials")
+    return learn.open(s == "Welcome");
+  if (s == "Reset layout" || s == "Swap Grid and Show") {
+    if (s == "Reset layout") {
+      view.splitRatio = .5;
+      view.horizontal = false;
+      preferredSide = 260;
+      swapSections = false;
+    } else
+      swapSections = !swapSections;
+    return writeLayout();
   }
+  if (s == "Object fields" || s == "Behavior fields")
+    return changePage(s == "Behavior fields");
   if (!loaded())
     return;
+  if (s == "Pop out map" || s == "Pop out camera")
+    return openSceneWindow(*this, s == "Pop out map");
+  if (s == "Close second window")
+    return closeAuxiliary();
   if (s == "Events") {
     events.open(doc);
     eventPanel = true;
@@ -267,6 +301,10 @@ void Editor::action(string s) {
     script.theme = theme;
     return;
   }
+  if (s == "Split horizontally" || s == "Split vertically") {
+    view.split = true;
+    view.horizontal = s == "Split horizontally";
+  }
   if (s == "Split view")
     view.split = !view.split;
   if (s == "Minimap")
@@ -279,8 +317,10 @@ void Editor::action(string s) {
   }
   if (s == "Grid")
     view.grid = !view.grid;
-  if (s == "Snap")
+  if (s == "Snap") {
     snap = !snap;
+    writeLayout();
+  }
   if (s == "Wireframe")
     view.wire = !view.wire;
   if (s == "Markers")
@@ -358,8 +398,10 @@ void Editor::action(string s) {
     doc.undo();
   if (s == "Redo" && doc.canRedo())
     doc.redo();
-  if (s == "Paste" && doc.canPaste()) {
-    group = doc.pasteGroup();
+  if ((s == "Paste" || s == "Paste at view center") && doc.canPaste()) {
+    group = s == "Paste" ? doc.pasteGroup()
+                         : doc.pasteGroup(snapped(view.x) - copyX,
+                                          snapped(view.y) - copyY);
     sel = int(group.front());
     focus();
   }
@@ -369,6 +411,13 @@ void Editor::action(string s) {
       focus();
     if (s == "Copy") {
       doc.copy(rows);
+      copyX = copyY = 0;
+      for (auto i : rows) {
+        copyX += doc.objects()[i].x;
+        copyY += doc.objects()[i].y;
+      }
+      copyX /= rows.size();
+      copyY /= rows.size();
       notice = "Copied selection";
     }
     if (s == "Duplicate") {
@@ -390,6 +439,8 @@ void Editor::action(string s) {
   title();
 }
 void Editor::event(const SDL_Event &e) {
+  if (bindings.visible())
+    return bindings.event(e);
   if (audio || texture) {
     if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
       closeMedia();
@@ -458,7 +509,43 @@ void Editor::event(const SDL_Event &e) {
     }
     return;
   }
+  if (menu < 0 && learn.event(e, *this))
+    return;
+  if (e.type == SDL_EVENT_MOUSE_MOTION) {
+    if (splitting) {
+      double amount = view.horizontal ? e.motion.y - bar : e.motion.x - side;
+      int extent = view.horizontal ? height - bar - 27 : width - side - 3;
+      view.splitRatio = std::clamp(amount / std::max(1, extent - 3), .1, .9);
+      return;
+    }
+    if (resizing) {
+      preferredSide = std::clamp(int(e.motion.x) + 2, 252,
+                                 std::min(500, std::max(252, width - 540)));
+      return;
+    }
+    string next;
+    SDL_Point point{int(e.motion.x), int(e.motion.y)};
+    for (auto &hint : hints)
+      if (SDL_PointInRect(&point, &hint.box)) {
+        next = hint.name;
+        break;
+      }
+    if (next != hover) {
+      hover = next;
+      redraw();
+    }
+  }
+  if (splitting && e.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+    splitting = false;
+    return;
+  }
+  if (resizing && e.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+    resizing = false;
+    writeLayout();
+    return;
+  }
   if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+    boxing = resizing = splitting = false;
     drag = rotate = pan = false;
     return;
   }
@@ -477,10 +564,10 @@ void Editor::event(const SDL_Event &e) {
     auto key = e.key.key;
     if (searching) {
       if (key == SDLK_BACKSPACE && !query.empty()) {
-        do {
-          query.pop_back();
-        } while (!query.empty() &&
-                 (static_cast<unsigned char>(query.back()) & 192) == 128);
+        size_t n = query.size() - 1;
+        while (n && (query[n] & 0xc0) == 0x80)
+          --n;
+        query.resize(n);
       }
       if (key == SDLK_ESCAPE || key == SDLK_RETURN)
         searching = false;
@@ -498,6 +585,13 @@ void Editor::event(const SDL_Event &e) {
       return;
     }
     if (field >= 0) {
+      if (key == SDLK_TAB) {
+        int next = (field + ((e.key.mod & SDL_KMOD_SHIFT) ? 15 : 1)) % 16;
+        applyField();
+        changePage(next / 8);
+        field = next;
+        return;
+      }
       if (key == SDLK_RETURN || key == SDLK_KP_ENTER)
         applyField();
       if (key == SDLK_BACKSPACE && !entry.empty())
@@ -510,43 +604,8 @@ void Editor::event(const SDL_Event &e) {
       notice = "Brush radius " + to_string(int(radius)) + " m";
       return;
     }
-    if (camera.key(e.key, view))
-      return;
-    if (key == SDLK_F5 && !e.key.repeat)
-      return playtest();
-    if (e.key.repeat)
-      return;
-    if (e.key.mod & SDL_KMOD_CTRL) {
-      switch (key) {
-      case SDLK_K:
-        return action("Find command");
-      case SDLK_F:
-        return action("Find");
-      case SDLK_E:
-        return action("Script");
-      case SDLK_O:
-        return action("Open");
-      case SDLK_S:
-        return action(e.key.mod & SDL_KMOD_SHIFT ? "Save as" : "Save");
-      case SDLK_C:
-        return action("Copy");
-      case SDLK_V:
-        return action("Paste");
-      case SDLK_D:
-        return action("Duplicate");
-      case SDLK_Z:
-        return action("Undo");
-      case SDLK_Y:
-        return action("Redo");
-      case SDLK_Q:
-        return requestQuit();
-      }
-    } else if (key == SDLK_F)
-      focus();
-    else if (key == SDLK_G)
-      action("Grid");
-    else if (key == SDLK_DELETE)
-      action("Delete");
+    if (auto cmd = bindings.command(e.key, view, camera); !cmd.empty())
+      return action(cmd);
   }
   if (e.type == SDL_EVENT_MOUSE_WHEEL) {
     if (list && e.wheel.mouse_x < side)
@@ -563,6 +622,26 @@ void Editor::event(const SDL_Event &e) {
     my = downY = int(e.button.y);
     SDL_Point pt{mx, my};
     if (e.button.button == SDL_BUTTON_LEFT) {
+      if (menu < 0 && view.split && mx >= side && my >= bar &&
+          my < height - 27 &&
+          std::abs((view.horizontal ? my : mx) - view.divider() - 1) <= 4) {
+        if (e.button.clicks > 1)
+          view.splitRatio = .5;
+        else
+          splitting = true;
+        return;
+      }
+      if (menu < 0 && mx >= side - 7 && mx < side && my >= bar &&
+          my < height - 27) {
+        if (e.button.clicks > 1) {
+          view.splitRatio = .5;
+          view.horizontal = false;
+          preferredSide = 260;
+          writeLayout();
+        } else
+          resizing = true;
+        return;
+      }
       for (auto it = hits.rbegin(); it != hits.rend(); ++it)
         if (SDL_PointInRect(&pt, &it->box)) {
           it->click();
@@ -595,8 +674,8 @@ void Editor::event(const SDL_Event &e) {
         auto o = doc.objects()[placing];
         double x = point.first, y = point.second;
         if (snap) {
-          x = std::round(x);
-          y = std::round(y);
+          x = snapped(x);
+          y = snapped(y);
         }
         group = doc.duplicate(std::vector<size_t>{size_t(placing)}, x - o.x,
                               y - o.y, view.ground(x, y) - o.z);
@@ -642,8 +721,9 @@ void Editor::event(const SDL_Event &e) {
     mx = int(e.motion.x);
     my = int(e.motion.y);
     if (rotate) {
-      view.yaw += e.motion.xrel * .35;
-      view.pitch = std::clamp(view.pitch + e.motion.yrel * .3, 4., 85.);
+      view.yaw += e.motion.xrel * .35 * bindings.look();
+      view.pitch = std::clamp(view.pitch + e.motion.yrel * .3 * bindings.look(),
+                              4., 85.);
     }
     if (pan) {
       auto a = view.point(downX, downY), b = view.point(mx, my);
@@ -673,8 +753,8 @@ void Editor::event(const SDL_Event &e) {
       ox += q.first - startX;
       oy += q.second - startY;
       if (snap) {
-        ox = std::round(ox);
-        oy = std::round(oy);
+        ox = snapped(ox);
+        oy = snapped(oy);
       }
     }
     if (mode == 2)

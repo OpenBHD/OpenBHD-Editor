@@ -28,3 +28,11 @@ for module in audio texture;do
   "$cxx" -std=c++17 -Wall -Wextra "tests/$module.cpp" "src/$module.cpp" src/fonts.cpp $(pkg-config --libs --cflags sdl3 freetype2 fontconfig) -o "$tmp/$module"
   SDL_AUDIO_DRIVER=dummy SDL_VIDEO_DRIVER=dummy "$tmp/$module" "$tmp"
 done
+for module in learn bindings;do
+  "$cxx" -std=c++17 -Wall -Wextra "tests/$module.cpp" "src/$module.cpp" src/icons.cpp src/fonts.cpp $(pkg-config --libs --cflags sdl3 freetype2 fontconfig) -o "$tmp/$module"
+  SDL_VIDEO_DRIVER=dummy "$tmp/$module" "$tmp"
+done
+"$cxx" -std=c++17 -Wall -Wextra tests/surface.cpp src/view.cpp $(pkg-config --cflags sdl3) -o "$tmp/surface"
+"$tmp/surface"
+"$cxx" -std=c++17 -Wall -Wextra tests/auxiliary.cpp src/platform.cpp $(pkg-config --cflags --libs sdl3) -o "$tmp/auxiliary"
+SDL_VIDEO_DRIVER=dummy timeout 15 "$tmp/auxiliary"

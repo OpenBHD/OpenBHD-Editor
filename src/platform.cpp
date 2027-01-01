@@ -1,3 +1,9 @@
+#ifdef OPENBHD_GL
+#include "glscene.hpp"
+#endif
+#ifdef OPENBHD_GPU
+#include "gpu.hpp"
+#endif
 #include "platform.hpp"
 #include <cstdio>
 #include <memory>
@@ -6,6 +12,10 @@
 namespace {
 enum class Action { None, Open, Campaign, SaveAs, Quit, Drop, Audio, Texture };
 SDL_Window *window = nullptr;
+SDL_Window *aux = nullptr;
+std::unique_ptr<AuxiliaryPane> pane;
+Canvas auxFrame;
+bool auxPainting = false;
 Action pending = Action::None, resume = Action::None;
 std::string drop;
 bool running = false, painting = true;
@@ -75,7 +85,52 @@ void guard(Action action) {
   }
   proceed(action);
 }
+// SDL may still deliver queued events after a secondary window closes.
+// Route by ID, including stale IDs, so these never reach the main editor.
+SDL_WindowID destination(const SDL_Event &e) {
+  if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST)
+    return e.window.windowID;
+  if (e.type >= SDL_EVENT_DROP_FILE && e.type <= SDL_EVENT_DROP_POSITION)
+    return e.drop.windowID;
+  switch (e.type) {
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+  case SDL_EVENT_MOUSE_BUTTON_UP:
+    return e.button.windowID;
+  case SDL_EVENT_MOUSE_MOTION:
+    return e.motion.windowID;
+  case SDL_EVENT_MOUSE_WHEEL:
+    return e.wheel.windowID;
+  case SDL_EVENT_KEY_DOWN:
+  case SDL_EVENT_KEY_UP:
+    return e.key.windowID;
+  case SDL_EVENT_TEXT_INPUT:
+    return e.text.windowID;
+  case SDL_EVENT_TEXT_EDITING:
+    return e.edit.windowID;
+  default:
+    return 0;
+  }
+}
 void dispatch(SDL_Event &e) {
+  auto id = destination(e);
+  bool repaint = e.type != SDL_EVENT_WINDOW_OCCLUDED &&
+                 (e.type != SDL_EVENT_MOUSE_MOTION || e.motion.state);
+  if (id && id != SDL_GetWindowID(window)) {
+    if (!aux || id != SDL_GetWindowID(aux))
+      return;
+    if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED ||
+        (e.type == SDL_EVENT_KEY_DOWN &&
+         (e.key.key == SDLK_ESCAPE ||
+          (e.key.key == SDLK_W && (e.key.mod & SDL_KMOD_CTRL))))) {
+      closeAuxiliary();
+      return;
+    }
+    if (pending == Action::None)
+      pane->event(e);
+    auxPainting |= repaint;
+    return;
+  }
+  painting |= repaint;
   if (e.type == resultEvent) {
     std::unique_ptr<char, decltype(&SDL_free)> path(
         static_cast<char *>(e.user.data1), SDL_free);
@@ -103,7 +158,8 @@ void dispatch(SDL_Event &e) {
       editor->event(e);
   }
 }
-void draw(Canvas &c) {
+template <class Client>
+void draw(SDL_Window *window, Canvas &c, Client &client) {
   if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED)
     return;
   SDL_Surface *surface = SDL_GetWindowSurface(window);
@@ -115,7 +171,15 @@ void draw(Canvas &c) {
   if (size_t(c.w) * c.h > 67108864)
     throw std::runtime_error("Editor window too large");
   c.pixels.resize(size_t(c.w) * c.h);
-  editor->draw(c);
+  client.draw(c);
+  // A window can resize while its scene is rendering. Never present to a stale
+  // surface.
+  surface = SDL_GetWindowSurface(window);
+  check(surface != nullptr);
+  if (surface->w != c.w || surface->h != c.h) {
+    redraw();
+    return;
+  }
   check(SDL_LockSurface(surface));
   bool ok = SDL_ConvertPixels(c.w, c.h, SDL_PIXELFORMAT_XRGB8888,
                               c.pixels.data(), 4 * c.w, surface->format,
@@ -125,6 +189,33 @@ void draw(Canvas &c) {
   check(SDL_UpdateWindowSurface(window));
 }
 } // namespace
+bool auxiliaryOpen() { return aux != nullptr; }
+void openAuxiliary(const std::string &title,
+                   std::unique_ptr<AuxiliaryPane> next) {
+  if (!window || !next)
+    throw std::runtime_error("Editor window unavailable");
+  if (!aux) {
+    aux = SDL_CreateWindow(title.c_str(), 960, 640, SDL_WINDOW_RESIZABLE);
+    check(aux != nullptr);
+    SDL_SetWindowMinimumSize(aux, 480, 320);
+  } else {
+    SDL_SetWindowTitle(aux, title.c_str());
+    if (SDL_GetWindowFlags(aux) & SDL_WINDOW_MINIMIZED)
+      SDL_RestoreWindow(aux);
+    SDL_RaiseWindow(aux);
+  }
+  pane = std::move(next);
+  auxPainting = painting = true;
+}
+void closeAuxiliary() {
+  if (aux)
+    SDL_DestroyWindow(aux);
+  aux = nullptr;
+  pane.reset();
+  auxFrame = {};
+  auxPainting = false;
+  painting = true;
+}
 int unsaved(const char *message) {
   const SDL_MessageBoxButtonData buttons[] = {
       {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
@@ -180,9 +271,19 @@ int run(App &app, const std::string &title) {
     while (running) {
       if (painting) {
         painting = false;
-        draw(frame);
+        draw(window, frame, app);
+        auxPainting = aux != nullptr;
         if (!running)
           break;
+      }
+      if (aux && auxPainting) {
+        auxPainting = false;
+        try {
+          draw(aux, auxFrame, *pane);
+        } catch (const std::exception &ex) {
+          closeAuxiliary();
+          showError(ex.what());
+        }
       }
       SDL_Event e{};
       check(SDL_WaitEvent(&e));
@@ -193,9 +294,6 @@ int run(App &app, const std::string &title) {
         } catch (const std::exception &ex) {
           showError(ex.what());
         }
-        if (e.type != SDL_EVENT_WINDOW_OCCLUDED &&
-            (e.type != SDL_EVENT_MOUSE_MOTION || e.motion.state))
-          painting = true;
       } while (running && --budget && SDL_PollEvent(&e));
     }
     SDL_StopTextInput(window);
@@ -203,11 +301,18 @@ int run(App &app, const std::string &title) {
     showError(ex.what());
     exitCode = 1;
   }
+  closeAuxiliary();
   app.shutdown();
   if (window)
     SDL_DestroyWindow(window);
   window = nullptr;
   editor = nullptr;
+#ifdef OPENBHD_GPU
+  GpuScene::shutdown();
+#endif
+#ifdef OPENBHD_GL
+  GlScene::shutdown();
+#endif
   SDL_Quit();
   return exitCode;
 }

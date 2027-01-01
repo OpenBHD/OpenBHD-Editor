@@ -1,27 +1,57 @@
 #include "interface.hpp"
+#include "renderer.hpp"
 static const std::vector<std::vector<string>> items = {
     {"Open", "Campaign", "Save", "Save as", "Script", "Playtest", "Exit"},
-    {"Find", "Undo", "Redo", "Copy", "Paste", "Duplicate", "Delete"},
-    {"Grid", "Markers", "Wireframe", "Objects", "Info", "Minimap", "Split view",
-     "Vehicles", "Buildings", "Mission markers", "People"},
+    {"Find", "Undo", "Redo", "Copy", "Paste", "Paste at view center",
+     "Duplicate", "Delete"},
+    {
+        "Grid",
+        "Markers",
+        "Wireframe",
+        "Objects",
+        "Info",
+        "Minimap",
+        "Split view",
+        "Split horizontally",
+        "Split vertically",
+        "Vehicles",
+        "Buildings",
+        "Mission markers",
+        "People",
+        "Swap Grid and Show",
+        "Reset layout",
+        "Software",
+#ifdef OPENBHD_GL
+        "OpenGL",
+#endif
+#ifdef OPENBHD_GPU
+        "Vulkan",
+#endif
+    },
     {"Top View", "3D View", "Focus", "Mission map", "Return to camera",
-     "North up", "Save position 1", "Save position 2", "Save position 3",
+     "North up", "Pop out map", "Pop out camera", "Close second window",
+     "Save position 1", "Save position 2", "Save position 3",
      "Recall position 1", "Recall position 2", "Recall position 3"},
     {"Graphite", "Maritime", "Woodland", "Limestone", "Classic light",
      "Classic dark", "Customize..."},
-    {"Controls", "Find command"},
+    {"Welcome", "Tutorials", "Controls", "Find command"},
     {"Raise", "Lower", "Water +0.5", "Water -0.5", "Undo terrain",
      "Redo terrain"},
     {"Customize...", "Events", "Script", "Model viewer", "Texture editor",
      "Sound editor", "Benchmark"}};
 
 void Editor::menus(int left) {
-  int y = 30;
-  rect(left - 1, y - 1, 184, int(items[menu].size()) * 28 + 4, p.line);
+  int y = 27;
+  rect(left - 1, y - 1, 284, int(items[menu].size()) * 28 + 4, p.line);
   for (auto &s : items[menu]) {
-    rect(left, y, 182, 28, p.panel);
-    button(left, y, 182, 28, s, s,
-           menu == 4 && theme < 6 && s == items[4][theme], true, true);
+    rect(left, y, 282, 28, p.panel);
+    bool active = menu == 4 && theme < 6 && s == items[4][theme];
+    if (s == preview::name())
+      active = true;
+    button(left, y, 282, 28, s, s, active, true, true);
+    auto shortcut = bindings.label(s);
+    if (!shortcut.empty())
+      label(left + 272 - c->width(shortcut), y + 6, shortcut, p.muted);
     y += 28;
   }
 }

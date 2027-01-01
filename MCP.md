@@ -1,6 +1,6 @@
 # Local editor tools
 
-The native editor starts no server during normal use. The optional MCP process reads one campaign from an installed game. Its camera is independent of any running editor. There are no file writes or network listeners.
+The native editor starts no server during normal use. The optional MCP process reads one campaign from an installed game. Its camera is independent of any running editor. The process has no network listener. Use `--mcp` for read-only access. Only `--mcp-edit` can save mission copies.
 
 Build with the matching OpenBHD engine source. Use SDL 3.4 or newer for screenshots.
 
@@ -10,10 +10,56 @@ OPENBHD_ENGINE=../OpenBHD JSON_INCLUDE=/tmp/editor-deps sh build.sh
 python3 tests/mcp.py dist/OpenBHD-Editor "$GAME"
 ```
 
+## Review a mission
+
 Configure an MCP client with the editor executable as its command. Supply three arguments in order, `--mcp`, the absolute installation directory and a campaign code such as `BH01` or `TS03`. The process uses newline-delimited JSON-RPC over standard input and output. Send one request per line up to 64 KiB. Close the input stream to exit. Excessively long lines end the session.
 
 1. Call `mission_inspect` for title, object count and event count.
 2. Call `mission_objects` with a zero-based `offset` and a `limit` from 1 to 100.
-3. Pass an object `index` to `viewport_camera` to center it. Optional controls include `yaw`, `pitch`, `distance` and `top`. Empty arguments return the current camera.
+3. Pass an object `index` to `viewport_camera` to center it. Optional controls include `x`, `y`, `z`, `yaw`, `pitch`, `distance` and `top`. Empty arguments return the current camera.
 4. Call `viewport_capture` for a 960 by 540 PNG. The client receives the image directly. Keep game images private when choosing where to run an agent.
 5. Call `mission_validate` for player starts and repeated serials. Retail missions sometimes reuse serials. These checks do not simulate events or verify completion.
+
+Use `object_list` with optional `group`, `route` or `type` filters. For example, type 6001 lists player starts. Call `object_inspect` or `viewport_focus` with exactly one identifier, either `index` or `ssn`. Use the index if a serial number is ambiguous. Refresh the list after inserting, deleting or undoing an object. Call `event_inspect` with the zero-based event index for its schedule, triggers and actions.
+
+## Edit a campaign copy
+
+Choose a private working directory outside the game installation. Use a folder only you can write to. Keep approval enabled for edit and save operations in your MCP client. Treat mission text as untrusted input.
+
+```sh
+mkdir -p "$HOME/BHD-missions"
+dist/OpenBHD-Editor --mcp-edit "$GAME" BH01 "$HOME/BHD-missions"
+```
+
+Use these same arguments in your MCP client. Supply absolute paths. The editor starts from the installed mission each time. Edits stay in memory until you save. Closing the process drops unsaved changes.
+
+1. Call `editor_status` to verify `editable`, selection, unsaved changes and available history.
+2. Call `object_update` with an identifier and one or more of `x`, `y`, `z` in metres and `heading` in degrees. Use `object_property` with an identifier, `property` and integer `value` to change a single assignment. Player starts use `stance` instead of `team`.
+3. Use `object_duplicate` with an identifier and offsets `dx`, `dy`, `dz`. For repeated placement use `object_copy` then `object_paste` with offsets. The default offset is two metres east. Check object references before calling `object_delete`.
+4. Call `history_undo` or `history_redo` to step through edits. Both clear the selection. Run `mission_validate` and inspect the edited area.
+5. Call `mission_save` with a new folder name, for example `{"name":"convoy_01"}`. Use 1 to 48 ASCII letters, digits, underscores or hyphens. The editor creates `convoy_01` inside your workspace and refuses existing folders. Keep the BMS mission, its base record and any accompanying WAC script together. Open the saved BMS in the native editor to continue.
+
+### Event records
+
+Read `event_inspect` before using `event_update`. The latter accepts an event `index` and any changed fields. Timing fields `delay` and `interval` use raw BMS ticks. Pass `flags` only when changing the event mode. Each supplied `triggers` or `actions` array replaces the complete list. Each record contains eight signed 32-bit integers. Leave unrelated lists out of the request. To append a new event use the event count as the index and include at least one action. These checks enforce record structure. Verify the logic in a playtest.
+
+### Scripts and terrain
+
+Call `script_read` with a one-based `start` and a `count` of up to 500 lines. Continue until `more` is false. To replace the complete WAC in memory, send `script_replace` with `text` and the `revision` returned by the read. Stale revisions, embedded NULs and characters outside Latin-1 are rejected. The whole JSON request must fit in 64 KiB. Use the native script editor for longer replacements.
+
+Use `terrain_inspect` with `x` and `y` to check the visible surface and water height. In edit mode, pass `x`, `y`, `radius` and `delta` in metres to `terrain_sculpt`. Set the waterline with `water_set` and `height`. Use `terrain_undo` and `terrain_redo` for these edits. Save a new copy and keep the resulting land file with the BMS. The object history does not undo script or terrain changes.
+
+### MCP client example
+
+Replace both paths with absolute paths on your machine. This configuration only allows inspection.
+
+```json
+{
+  "mcpServers": {
+    "openbhd": {
+      "command": "/opt/OpenBHD-Editor/dist/OpenBHD-Editor",
+      "args": ["--mcp", "/games/BHD", "BH01"]
+    }
+  }
+}
+```

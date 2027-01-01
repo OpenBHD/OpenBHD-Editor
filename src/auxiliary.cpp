@@ -1,0 +1,180 @@
+#include "auxiliary.hpp"
+#include "icons.hpp"
+#include "interface.hpp"
+#include "land.hpp"
+
+// Keep the renderer's depth, navigation and hit tests local to this window.
+// Share the mission and terrain, including edits made after the window opened.
+class AuxiliaryView final : public AuxiliaryPane {
+  Editor &editor;
+  View view;
+  CameraTools camera;
+  uint64_t revision = 0;
+  int drag = 0, x = 0, y = 0;
+  static constexpr int bar = 36;
+  struct Tool {
+    SDL_Rect box;
+    string action;
+  };
+  std::vector<Tool> tools;
+
+  void sync() {
+    auto &main = editor.view;
+    uint64_t next = main.land ? main.land->revision : 0;
+    if (main.data != view.data || main.land != view.land || revision != next)
+      view.cached = false;
+    revision = next;
+    view.data = main.data;
+    view.land = main.land;
+    view.water = main.water;
+    view.spacing = main.spacing;
+    view.groundMaterial = main.groundMaterial;
+    std::copy_n(main.show, 4, view.show);
+  }
+  void focus() {
+    if (!editor.selected())
+      return;
+    const auto &obj = editor.doc.objects()[editor.sel];
+    view.focus(obj.x, obj.y, obj.z);
+  }
+  void command(const string &cmd) {
+    if (cmd == "Focus")
+      focus();
+    else if (cmd == "Top View" || cmd == "3D View")
+      view.top = cmd == "Top View";
+    else if (cmd == "Grid")
+      view.grid = !view.grid;
+    else if (cmd == "Wireframe")
+      view.wire = !view.wire;
+    else if (cmd == "Markers")
+      view.markers = !view.markers;
+    else if (cmd == "Minimap")
+      view.minimap = !view.minimap;
+    else
+      camera.action(cmd, view);
+  }
+
+public:
+  AuxiliaryView(Editor &e, bool top) : editor(e) {
+    auto &main = editor.view;
+    view.focus(main.x, main.y, main.z);
+    view.distance = main.distance;
+    view.pitch = main.pitch;
+    view.yaw = main.yaw;
+    view.grid = main.grid;
+    view.markers = main.markers;
+    view.top = top;
+    sync();
+  }
+
+  void draw(Canvas &c) override {
+    sync();
+    auto &p = editor.savedPalette;
+    auto fill = [&](int x, int y, int w, int h, uint32_t color) {
+      for (int j = y; j < std::min(y + h, c.h); ++j)
+        if (j >= 0 && x >= 0 && x < c.w)
+          std::fill_n(c.pixels.begin() + size_t(j) * c.w + x,
+                      std::min(w, c.w - x), color);
+    };
+    fill(0, 0, c.w, bar, p.panel);
+    fill(0, bar - 1, c.w, 1, p.line);
+    tools.clear();
+    int pos = 6;
+    auto tool = [&](string text, string action, bool checked) {
+      int width = c.width(text) + 35;
+      if (pos + width > c.w)
+        return;
+      fill(pos, 4, width, 27, checked ? p.accent : p.line);
+      fill(pos + 1, 5, width - 2, 25, checked ? p.active : p.field);
+      auto ink = checked ? p.accent : p.text;
+      drawIcon(c, action, pos + 7, 10, ink);
+      c.text(pos + 28, 10, text, ink);
+      tools.push_back({{pos, 4, width, 27}, action});
+      pos += width + 4;
+    };
+    tool("Map", "Top View", view.top);
+    tool("3D", "3D View", !view.top);
+    tool("Focus", "Focus", false);
+    tool("Grid", "Grid", view.grid);
+    tool("Markers", "Markers", view.markers);
+    tool("Wireframe", "Wireframe", view.wire);
+    view.draw(c, 0, bar, c.w, c.h - bar - 24, editor.doc, editor.sel);
+    fill(0, c.h - 24, c.w, 24, p.panel);
+    fill(0, c.h - 24, c.w, 1, p.line);
+    c.text(
+        8, c.h - 20,
+        c.w >= 660
+            ? "Left click to select     Right drag to orbit     Middle drag to "
+              "pan     Wheel to zoom"
+            : "Select with left click     Middle drag to pan     Wheel to zoom",
+        p.muted);
+  }
+
+  void event(const SDL_Event &e) override {
+    if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
+        e.type == SDL_EVENT_MOUSE_BUTTON_UP)
+      drag = 0;
+    else if (e.type == SDL_EVENT_KEY_DOWN)
+      command(editor.bindings.command(e.key, view, camera));
+    else if (e.type == SDL_EVENT_MOUSE_WHEEL)
+      view.distance =
+          std::clamp(view.distance * std::pow(.85, e.wheel.y), 3., 500.);
+    else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+      x = int(e.button.x);
+      y = int(e.button.y);
+      if (y < bar) {
+        SDL_Point point{x, y};
+        if (e.button.button == SDL_BUTTON_LEFT)
+          for (const auto &tool : tools)
+            if (SDL_PointInRect(&point, &tool.box))
+              command(tool.action);
+        return;
+      }
+      if (y >= bar + view.h)
+        return;
+      if (e.button.button == SDL_BUTTON_MIDDLE ||
+          e.button.button == SDL_BUTTON_RIGHT) {
+        drag = e.button.button;
+        return;
+      }
+      if (e.button.button != SDL_BUTTON_LEFT)
+        return;
+      if (view.inMap(x, y)) {
+        auto point = view.point(x, y);
+        view.focus(point.first, point.second,
+                   view.ground(point.first, point.second));
+        return;
+      }
+      int id = view.pick(x, y);
+      if (id >= 0 && size_t(id) < editor.doc.objects().size()) {
+        editor.applyField();
+        editor.select(id, (SDL_GetModState() & SDL_KMOD_CTRL) != 0);
+        editor.list = false;
+        editor.title();
+        if (e.button.clicks >= 2)
+          focus();
+        redraw();
+      }
+    } else if (drag && e.type == SDL_EVENT_MOUSE_MOTION) {
+      int nx = int(e.motion.x), ny = int(e.motion.y);
+      if (drag == SDL_BUTTON_RIGHT) {
+        view.top = false;
+        view.yaw += e.motion.xrel * .35 * editor.bindings.look();
+        view.pitch = std::clamp(
+            view.pitch + e.motion.yrel * .3 * editor.bindings.look(), 3., 89.);
+      } else {
+        auto before = view.point(x, y), after = view.point(nx, ny);
+        view.x += before.first - after.first;
+        view.y += before.second - after.second;
+      }
+      x = nx;
+      y = ny;
+    }
+  }
+};
+
+void openSceneWindow(Editor &editor, bool top) {
+  if (!editor.loaded())
+    throw std::runtime_error("Open a mission first");
+  openAuxiliary("OpenBHD Camera", std::make_unique<AuxiliaryView>(editor, top));
+}

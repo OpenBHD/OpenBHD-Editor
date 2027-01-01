@@ -1,6 +1,8 @@
 #include "audio.hpp"
+#include "bindings.hpp"
 #include "camera.hpp"
 #include "events.hpp"
+#include "learn.hpp"
 #include "model.hpp"
 #include "profile.hpp"
 #include "texture.hpp"
@@ -92,7 +94,33 @@ struct Editor : App {
        rotate = false, pan = false;
   double startX = 0, startY = 0, ox = 0, oy = 0, oz = 0, heading = 0;
   int downX = 0, downY = 0;
-  static constexpr int side = 246, bar = 72;
+  Bindings bindings;
+  Learn learn;
+  static constexpr int bar = 66;
+  int side = 260, preferredSide = 260, propertyPage = 0;
+  bool splitting = false;
+  bool resizing = false, swapSections = false;
+  int gridIndex = 3, snapIndex = 2;
+  static constexpr int grids[] = {1, 2, 5, 10, 20, 50, 100, 200, 500};
+  static constexpr double snaps[] = {.25, .5, 1, 2, 5, 10, 20, 50, 100};
+  double snapped(double n) const {
+    return snap ? std::round(n / snaps[snapIndex]) * snaps[snapIndex] : n;
+  }
+  double copyX = 0, copyY = 0;
+  void readLayout();
+  void writeLayout();
+  void sidebar(int bottom);
+  void frame(int x, int y, int w, int h, bool inset);
+  bool classic() const { return theme == 4 || theme == 5; }
+  void editProperty(double);
+  void changePage(int);
+  void toolbar();
+  struct Hint {
+    SDL_Rect box;
+    string name;
+  };
+  std::vector<Hint> hints;
+  string hover;
   std::vector<Hit> hits;
   Palette p = colors[0];
   Canvas *c = nullptr;

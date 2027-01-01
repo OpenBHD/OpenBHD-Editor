@@ -1,4 +1,6 @@
 #include "view.hpp"
+#include "surface.hpp"
+#include "renderer.hpp"
 #include "document.hpp"
 #include "land.hpp"
 #include "platform.hpp"
@@ -19,11 +21,7 @@ struct Screen {
 };
 constexpr double rad = .017453292519943295;
 constexpr int cells = 1024 * 1024;
-Color tint(Color a, Color b, float t) {
-    unsigned k = unsigned(std::clamp(t, 0.f, 1.f) * 256);
-    return ((((a & 0xff00ff) * (256 - k) + (b & 0xff00ff) * k) >> 8) & 0xff00ff) |
-           ((((a & 0xff00) * (256 - k) + (b & 0xff00) * k) >> 8) & 0xff00);
-}
+using surface::tint;
 struct Lens {
     double c, s, l, t, f, u, v, dist;
     Lens(const View &a, int w, int h)
@@ -42,6 +40,7 @@ struct SceneData {
     std::vector<int> sectors;
     std::vector<uint16_t> heights;
     std::vector<Color> colors, atlas;
+    float detailScale = 0;
     std::map<int, std::vector<Vertex>> meshes;
     std::map<int, float> radius;
     int index(int east, int north) const {
@@ -124,14 +123,36 @@ void View::loadStream(std::istream &file) {
     cached = false;
     other.reset();
     data = world;
+    groundMaterial = {};
     land.reset();
     defaultWater = water = sea;
+}
+
+// Append one tile of centered relief to the immutable scene atlas. Downsample
+// the installed map once, before either renderer uploads or caches a frame.
+void View::setDetail(const std::vector<uint8_t>& pixels,int size,double mean,double repeat) {
+    if (!data || data->detailScale || size<=0 || size>2048 || pixels.size()!=size_t(size)*size ||
+        !(mean>=0 && mean<=255 && repeat>=1 && repeat<=1024) || data->atlas.size()>1020*16384)
+        return;
+    data->detailScale=float(256/repeat);
+    auto offset=data->atlas.size();
+    data->atlas.resize(offset+65536);
+    for(int y=0;y<256;++y) for(int x=0;x<256;++x) {
+        int i=x*size/256,j=y*size/256;
+        int sum=0,count=0;
+        for(int v=j;v<std::max(j+1,(y+1)*size/256);++v)
+            for(int u=i;u<std::max(i+1,(x+1)*size/256);++u){
+                sum+=pixels[v*size+u];++count;
+            }
+        data->atlas[offset+y*256+x]=uint32_t(std::clamp(128.+double(sum)/count-mean,0.,255.));
+    }
+    cached=false;
 }
 
 int View::pick(int px, int py) const {
     if (inMap(px, py))
         return -1;
-    if (split && other && px >= other->left)
+    if (split && other && (horizontal ? py >= other->upper : px >= other->left))
         return other->pick(px, py);
     px -= left;
     py -= upper;
@@ -149,7 +170,7 @@ double View::ground(double a, double b) const {
 std::pair<double, double> View::point(int px, int py) const {
     if (inMap(px, py))
         return {x + (px - mapX - mapSize / 2) * mapScale, y - (py - mapY - mapSize / 2) * mapScale};
-    if (split && other && px >= other->left)
+    if (split && other && (horizontal ? py >= other->upper : px >= other->left))
         return other->point(px, py);
     if (h <= 0)
         return {x, y};
@@ -198,7 +219,7 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
     auto pose = [](const editor::Object &o) {
         return Geometry{o.x, o.y, o.z, o.type, o.heading, o.partition};
     };
-    std::array<double, 16> state{x,
+    std::array<double, 17> state{double(spacing), x,
                                  y,
                                  z,
                                  top ? 0. : yaw,
@@ -227,6 +248,7 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
                 std::memcpy(saved, line, w * sizeof(Color));
         }
     };
+    if (cachedBackend != int(preview::active())) cached=false;
     if (cached && state == camera && objects.size() == geometry.size() &&
         std::equal(objects.begin(), objects.end(), geometry.begin(),
                    [&](const auto &object, const auto &old) { return pose(object) == old; })) {
@@ -250,8 +272,44 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
     };
     int id = -1;
     Color patch[4] = {};
-    bool gridX = false, gridY = false;
+    const int step = distance > 160 ? 4 : distance > 70 ? 2 : 1;
+    const int period = std::max(1, spacing);
+    int gridX = 0, gridY = 0;
+    float depths[4] = {};
+    bool wet = false;
+#if defined(OPENBHD_GPU) || defined(OPENBHD_GL)
+    auto backend=preview::active();
+#ifdef OPENBHD_GPU
+    GpuScene gpu(w,h,top,m.dist,grid||!data,period,step,wire,selected,data,
+                 data?&data->atlas:nullptr,data?data->detailScale:0.f);
+    if(backend==preview::Backend::Vulkan&&!gpu.active())backend=preview::Backend::Software;
+#endif
+#ifdef OPENBHD_GL
+    GlScene gl(w,h,top,m.dist,grid||!data,period,step,wire,selected,data,
+               data?&data->atlas:nullptr,data?data->detailScale:0.f);
+    if(backend==preview::Backend::OpenGL&&!gl.active())backend=preview::Backend::Software;
+#endif
+#endif
+    auto line = [&](int origin, float fraction) {
+        const float offset = origin + fraction * step;
+        return offset - period * std::floor(offset / period) < .065f * step;
+    };
     auto raster = [&](Screen a, Screen b, Screen c, Color color, int tile, float light) {
+#if defined(OPENBHD_GPU) || defined(OPENBHD_GL)
+        if(backend!=preview::Backend::Software){
+            auto point=[](Screen p){return GpuScene::Point{p.x,p.y,p.d,p.u,p.v};};
+            auto add=[&](auto& pass){
+              pass.add(point(a),point(b),point(c),color,tile,light,id,patch,gridX,gridY,tile==-2?depths:nullptr);
+            };
+#ifdef OPENBHD_GPU
+            if(backend==preview::Backend::Vulkan)add(gpu);
+#endif
+#ifdef OPENBHD_GL
+            if(backend==preview::Backend::OpenGL)add(gl);
+#endif
+            return;
+        }
+#endif
         a = project(a);
         b = project(b);
         c = project(c);
@@ -284,7 +342,20 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
                     float sx = f * (r * a.u * ia + u * b.u * ib + v * c.u * ic);
                     float sy = f * (r * a.v * ia + u * b.v * ib + v * c.v * ic);
                     rgb = tint(tint(color, patch[1], sx), tint(patch[2], patch[3], sx), sy);
-                    if ((grid || !data) && ((gridX && sx < .065f) || (gridY && sy < .065f)))
+                    if (data && data->detailScale>0 && d<72) {
+                        int u=int(std::floor((gridX+sx*step)*data->detailScale)) & 255;
+                        int v=int(std::floor(-(gridY+sy*step)*data->detailScale)) & 255;
+                        float relief=float(data->atlas[data->atlas.size()-65536+v*256+u])-128.f;
+                        float gain=relief*std::clamp((72.f-d)/40.f,0.f,1.f);
+                        rgb = gain<0 ? tint(rgb,0,-gain*.004f) : tint(rgb,0xfff5dc,gain*.0015f);
+                    }
+                    if (wet) {
+                        float south = depths[0] + sx * (depths[1] - depths[0]);
+                        float north = depths[2] + sx * (depths[3] - depths[2]);
+                        rgb = surface::water(rgb, south + sy * (north - south), gridX + sx * step,
+                                             gridY + sy * step, d);
+                    }
+                    if ((grid || !data) && (line(gridX,sx) || line(gridY,sy)))
                         rgb = tint(rgb, 0xe5f3ff, .5f);
                 } else if (tile >= 0) {
                     float p = top ? 1 : d;
@@ -340,14 +411,15 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
     };
     if (!(std::abs(x) < 1e7 && std::abs(y) < 1e7 && std::isfinite(z)))
         return;
-    int step = distance > 160 ? 4 : distance > 70 ? 2 : 1;
     int cx = int(x / step) * step, cy = int(y / step) * step;
     // Camera-space grid. Use the same sector addressing as the BHD preview
     // writer.
-    auto terrain = [&](int i, int j, Color &shade) {
+    auto terrain = [&](int i, int j, Color &shade, float &level) {
         int n = data ? data->index(i, j) : -1;
         double base = n < 0 ? 0 : data->heights[n] / 256.;
         shade = n < 0 || !data->colors[n] ? 0x566050 : data->colors[n];
+        if (groundMaterial)
+            shade = groundMaterial(i, j, shade);
         if (land)
             if (auto c = land->at(i, j)) {
                 if (c->height >= 0)
@@ -355,11 +427,12 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
                 if (c->color >= 0)
                     shade = c->color;
             }
-        if (data && base < water)
-            shade = tint(0x6fa8a0, 0x265d72, float(water - base) * .22f);
-        else if (data)
-            shade = tint(0, shade,
-                         float(.96 + std::clamp((base - soil(i + 1, j + 1)) * .14, -.26, .04)));
+        level = data ? float(water - base) : 0;
+        if (data && level < 1) {
+            float dx = float(soil(i + 1, j) - soil(i - 1, j)) * .5f;
+            float dy = float(soil(i, j + 1) - soil(i, j - 1)) * .5f;
+            shade = surface::terrain(shade, dx, dy);
+        }
         return m.camera(i - x, j - y, std::max(base, water) - z);
     };
     // Skip off-screen strips before looking up their terrain samples. Height
@@ -373,81 +446,100 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
     struct Sample {
         Screen point;
         Color shade;
+        float level;
     };
-    std::array<Sample, 2 * extent + 1> rows[2];
-    std::array<int, 2 * extent + 1> seen[2] = {};
-    for (int row = 0; row < reachY * 2; row++) {
-        int j = cy + (row - reachY) * step;
-        gridY = j % (step * 10) == 0;
-        auto sample = [&](int r, int col, Color &color) {
-            auto &value = rows[r % 2][col];
-            auto &tag = seen[r % 2][col];
-            if (tag != r + 1) {
-                value.point =
-                    terrain(cx + (col - reachX) * step, cy + (r - reachY) * step, value.shade);
-                tag = r + 1;
-            }
-            color = value.shade;
-            return value.point;
-        };
-        for (int start = 0; start < 2 * reachX; start += 16) {
-            int end = std::min(2 * reachX, start + 16);
-            if (!top && m.t >= 0) {
-                auto p =
-                    m.camera(cx + (start - reachX + 8) * step - x, j - y, std::max(water, 0.) - z);
-                double margin = 9 * step + .01;
-                if (p.d + margin < .1 || std::abs(p.x) > m.u * (p.d + margin) / m.f + margin)
-                    continue;
-            }
-            auto a = sample(row, start, patch[0]), b = sample(row + 1, start, patch[2]);
-            for (int col = start; col < end; col++) {
-                int i = cx + (col - reachX) * step;
-                auto c = sample(row, col + 1, patch[1]), d = sample(row + 1, col + 1, patch[3]);
-                gridX = i % (step * 10) == 0;
-                a.u = b.u = a.v = c.v = 0;
-                c.u = d.u = b.v = d.v = 1;
-                tri(a, c, d, patch[0], -2, 1);
-                tri(d, b, a, patch[0], -2, 1);
-                a = c;
-                b = d;
-                patch[0] = patch[1];
-                patch[2] = patch[3];
-            }
-        }
-    }
-    if (data)
-        for (size_t index = 0; index < objects.size(); index++) {
-            const auto &o = objects[index];
-            if (!show[o.partition])
-                continue;
-            auto mesh = data->meshes.find(o.type);
-            if (mesh == data->meshes.end())
-                continue;
-            auto p = m.camera(o.x - x, o.y - y, o.z - z);
-            if (!top && (p.d < -60 || p.d > 400))
-                continue;
-            auto scale = (top ? m.dist : std::max(0., double(p.d))) / m.f;
-            if (std::abs(p.x) > m.u * scale + 65 || std::abs(p.y) > m.v * scale + 65)
-                continue;
-            // Cull using the mesh bounding sphere before rotating every triangle.
-            const double radius = data->radius.at(o.type);
-            const double reach = top ? m.dist : p.d + radius;
-            if (reach < .1 || std::abs(p.x) > m.u * reach / m.f + radius ||
-                std::abs(p.y) > m.v * reach / m.f + radius)
-                continue;
-            id = int(index);
-            double cs = std::cos(o.heading * rad), sn = std::sin(o.heading * rad);
-            auto transform = [&](const Vertex &a) {
-                return m.camera(o.x - x + cs * a.x + sn * a.y, o.y - y + cs * a.y - sn * a.x,
-                                o.z - z + a.z, a.u, a.v);
+    auto drawScene = [&] {
+        id = -1;
+        std::array<Sample, 2 * extent + 1> rows[2];
+        std::array<int, 2 * extent + 1> seen[2] = {};
+        for (int row = 0; row < reachY * 2; row++) {
+            int j = cy + (row - reachY) * step;
+            gridY = j;
+            auto sample = [&](int r, int col, int corner) {
+                auto &value = rows[r % 2][col];
+                auto &tag = seen[r % 2][col];
+                if (tag != r + 1) {
+                    value.point =
+                        terrain(cx + (col - reachX) * step, cy + (r - reachY) * step, value.shade, value.level);
+                    tag = r + 1;
+                }
+                patch[corner] = value.shade;
+                depths[corner] = value.level;
+                return value.point;
             };
-            const auto &vertices = mesh->second;
-            for (size_t i = 0; i < vertices.size(); i += 3) {
-                auto &v = vertices[i];
-                tri(transform(v), transform(vertices[i + 1]), transform(vertices[i + 2]),
-                    Color(v.color), int(v.texture), v.light);
+            for (int start = 0; start < 2 * reachX; start += 16) {
+                int end = std::min(2 * reachX, start + 16);
+                if (!top && m.t >= 0) {
+                    auto p =
+                        m.camera(cx + (start - reachX + 8) * step - x, j - y, std::max(water, 0.) - z);
+                    double margin = 9 * step + .01;
+                    if (p.d + margin < .1 || std::abs(p.x) > m.u * (p.d + margin) / m.f + margin)
+                        continue;
+                }
+                auto a = sample(row, start, 0), b = sample(row + 1, start, 2);
+                for (int col = start; col < end; col++) {
+                    int i = cx + (col - reachX) * step;
+                    auto c = sample(row, col + 1, 1), d = sample(row + 1, col + 1, 3);
+                    gridX = i;
+                    wet = depths[0] > 0 || depths[1] > 0 || depths[2] > 0 || depths[3] > 0;
+                    a.u = b.u = a.v = c.v = 0;
+                    c.u = d.u = b.v = d.v = 1;
+                    tri(a, c, d, patch[0], -2, 1);
+                    tri(d, b, a, patch[0], -2, 1);
+                    a = c;
+                    b = d;
+                    patch[0] = patch[1];
+                    patch[2] = patch[3];
+                    depths[0] = depths[1];
+                    depths[2] = depths[3];
+                }
             }
         }
+        if (data)
+            for (size_t index = 0; index < objects.size(); index++) {
+                const auto &o = objects[index];
+                if (!show[o.partition])
+                    continue;
+                auto mesh = data->meshes.find(o.type);
+                if (mesh == data->meshes.end())
+                    continue;
+                auto p = m.camera(o.x - x, o.y - y, o.z - z);
+                if (!top && (p.d < -60 || p.d > 400))
+                    continue;
+                auto scale = (top ? m.dist : std::max(0., double(p.d))) / m.f;
+                if (std::abs(p.x) > m.u * scale + 65 || std::abs(p.y) > m.v * scale + 65)
+                    continue;
+                // Cull using the mesh bounding sphere before rotating every triangle.
+                const double radius = data->radius.at(o.type);
+                const double reach = top ? m.dist : p.d + radius;
+                if (reach < .1 || std::abs(p.x) > m.u * reach / m.f + radius ||
+                    std::abs(p.y) > m.v * reach / m.f + radius)
+                    continue;
+                id = int(index);
+                double cs = std::cos(o.heading * rad), sn = std::sin(o.heading * rad);
+                auto transform = [&](const Vertex &a) {
+                    return m.camera(o.x - x + cs * a.x + sn * a.y, o.y - y + cs * a.y - sn * a.x,
+                                    o.z - z + a.z, a.u, a.v);
+                };
+                const auto &vertices = mesh->second;
+                for (size_t i = 0; i < vertices.size(); i += 3) {
+                    auto &v = vertices[i];
+                    tri(transform(v), transform(vertices[i + 1]), transform(vertices[i + 2]),
+                        Color(v.color), int(v.texture), v.light);
+                }
+            }
+    };
+    drawScene();
+#if defined(OPENBHD_GPU) || defined(OPENBHD_GL)
+    bool ok=true;
+#ifdef OPENBHD_GPU
+    if(backend==preview::Backend::Vulkan)ok=gpu.finish(out,left,upper,depth,ids);
+#endif
+#ifdef OPENBHD_GL
+    if(backend==preview::Backend::OpenGL)ok=gl.finish(out,left,upper,depth,ids);
+#endif
+    if(!ok){backend=preview::Backend::Software;drawScene();}
+#endif
     auto marker = [&](int index) {
         const auto &o = objects[index];
         if (!show[o.partition])
@@ -487,6 +579,7 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
             marker(int(k));
     if (selected >= 0 && selected < int(objects.size()))
         marker(selected);
+    cachedBackend=int(preview::active());
     camera = state;
     geometry.resize(objects.size());
     std::transform(objects.begin(), objects.end(), geometry.begin(), pose);
@@ -497,9 +590,10 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
 void View::draw(Canvas &out, int l, int t, int width, int height, const editor::Document &doc,
                 int selected) {
     // Linked views share immutable geometry but have independent depth and pick targets.
-    const bool pair = split && width >= 360 && height > 0;
-    const int first = pair ? (width - 3) / 2 : width;
-    render(out, l, t, first, height, doc, selected);
+    const int extent=horizontal?height:width;
+    const bool pair = split && extent >= 360 && width>0 && height>0;
+    const int first = pair ? std::clamp(int((extent-3)*splitRatio),160,extent-163) : extent;
+    render(out,l,t,horizontal?width:first,horizontal?first:height,doc,selected);
     mapSize = 0;
     if (pair) {
         if (!other)
@@ -513,13 +607,16 @@ void View::draw(Canvas &out, int l, int t, int width, int height, const editor::
         aux.pitch = pitch;
         aux.distance = distance;
         aux.water = water;
+        aux.groundMaterial = groundMaterial;
         aux.grid = grid;
+        aux.spacing = spacing;
         aux.wire = wire;
         aux.markers = markers;
         std::copy_n(show, 4, aux.show);
-        aux.render(out, l + first + 3, t, width - first - 3, height, doc, selected);
-        for (int j = upper; j < upper + h; ++j)
-            for (int i = std::max(0, l + first); i < std::min(out.w, l + first + 3); ++i)
+        int dx=horizontal?0:first+3,dy=horizontal?first+3:0;
+        aux.render(out,l+dx,t+dy,width-dx,height-dy,doc,selected);
+        for(int j=std::max(0,horizontal?t+first:t);j<std::min(out.h,t+(horizontal?first+3:height));++j)
+            for(int i=std::max(0,horizontal?l:l+first);i<std::min(out.w,l+(horizontal?width:first+3));++i)
                 out.pixels[j * out.w + i] = 0x1b1e22;
     } else
         other.reset();

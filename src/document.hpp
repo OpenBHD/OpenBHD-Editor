@@ -8,6 +8,10 @@
 
 namespace editor {
 using Selection = std::vector<std::size_t>;
+enum class Property {
+    Team, Stance, Group, Route, Waypoint, Radius, Alert, Fov, AttackDistance,
+    Advancement, Attributes, RemoveIfMore, RemoveIfLess
+};
 struct Object {
     int type, id, partition, heading, team, group, route, waypoint;
     double x, y, z;
@@ -67,6 +71,8 @@ class Document {
     Selection pasteGroup(double dx = 2, double dy = 0, double dz = 0);
     void copy(std::size_t);
     void erase(std::size_t);
+    int64_t property(std::size_t, Property) const;
+    void editProperty(std::size_t, Property, double value);
     void edit(std::size_t, double x, double y, double z, double heading);
     std::size_t paste(double dx = 2, double dy = 0, double dz = 0);
     std::size_t duplicate(std::size_t);

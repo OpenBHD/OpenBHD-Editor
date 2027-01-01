@@ -14,13 +14,20 @@ bool importCampaign(const std::filesystem::path &game, const std::string &code,
     throw std::runtime_error("Invalid campaign code");
   std::stringstream stream(std::ios::in | std::ios::out | std::ios::binary);
   stream.exceptions(std::ios::badbit | std::ios::failbit);
-  exportScene(stream, game, code, {});
+  auto tiles = std::make_shared<bhd::GroundTiles>();
+  bhd::Terrain detail;
+  exportScene(stream, game, code, {}, tiles.get(), &detail);
   const bool ts = code.substr(0, 2) == "TS";
   const auto archive = game / (ts ? "EXP1.PFF" : "localres.pff");
   const auto name = (ts ? "tsbhd_" : "spbhd_") + code.substr(2) + ".bms";
   editor::Document loaded;
   loaded.loadBytes(bhd::member(archive, name));
   view.loadStream(stream);
+  view.setDetail(detail.detail, detail.detailSize, detail.detailMean,
+                 detail.detailRepeat);
+  view.groundMaterial = [tiles](int x, int y, uint32_t base) {
+    return tiles->color(x, y, base);
+  };
   doc = std::move(loaded);
   return true;
 }

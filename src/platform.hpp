@@ -1,6 +1,7 @@
 #pragma once
 #include <SDL3/SDL.h>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,17 @@ struct Canvas {
             bool bold = false);
   int width(const std::string &s, bool bold = false);
 };
+
+// An auxiliary window owns only its view. The main editor owns the document.
+struct AuxiliaryPane {
+  virtual ~AuxiliaryPane() = default;
+  virtual void draw(Canvas &) = 0;
+  virtual void event(const SDL_Event &) = 0;
+};
+void openAuxiliary(const std::string &title,
+                   std::unique_ptr<AuxiliaryPane> pane);
+void closeAuxiliary();
+bool auxiliaryOpen();
 
 struct App {
   virtual ~App() = default;

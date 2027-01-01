@@ -36,6 +36,35 @@ void move(Bytes &b, size_t p, double value) {
     put(b, p, uint32_t(int32_t(v)));
 }
 
+struct Field {
+    size_t offset;
+    unsigned width;
+    int64_t min, max;
+};
+
+// BMS v17 uses a shared byte for player stance and all other objects' teams.
+Field fieldFor(Property key, int type) {
+    switch (key) {
+    case Property::Team:
+    case Property::Stance:
+        require((type == start) == (key == Property::Stance),
+                "Player starts store stance instead of team");
+        return {67, 1, 0, UINT8_MAX};
+    case Property::Group: return {72, 1, 0, 127};
+    case Property::Route: return {73, 1, 0, 127};
+    case Property::Waypoint: return {74, 1, 0, UINT8_MAX};
+    case Property::Radius: return {28, 2, 0, UINT16_MAX};
+    case Property::Alert: return {66, 1, 0, UINT8_MAX};
+    case Property::Fov: return {56, 2, 0, UINT16_MAX};
+    case Property::AttackDistance: return {156, 2, 0, UINT16_MAX};
+    case Property::Advancement: return {152, 2, INT16_MIN, INT16_MAX};
+    case Property::Attributes: return {12, 4, 0, UINT32_MAX};
+    case Property::RemoveIfMore: return {68, 1, 0, UINT8_MAX};
+    case Property::RemoveIfLess: return {69, 1, 0, UINT8_MAX};
+    }
+    throw std::runtime_error("Unknown object property");
+}
+
 // Marker indices are relative to partition two. Equal waypoint numbers
 // retain their authored order, including the repeated point in BH02.
 void routes(Bytes &b, const std::vector<Object> &rows, size_t offset) {
@@ -158,6 +187,30 @@ void Document::redo() {
     push(past, state.bytes);
     future.pop_back();
     state = std::move(next);
+}
+int64_t Document::property(size_t i, Property key) const {
+    require(i < objects().size(), "Select an object");
+    auto f = fieldFor(key, objects()[i].type);
+    auto p = state.first + i * stride + f.offset;
+    if (f.width == 1)
+        return bytes()[p];
+    if (f.width == 4)
+        return get(bytes(), p);
+    const int v = int(word(bytes(), p));
+    return f.min < 0 && v > INT16_MAX ? v - 65536 : v;
+}
+void Document::editProperty(size_t i, Property key, double value) {
+    require(i < objects().size(), "Select an object");
+    const auto type = objects()[i].type;
+    auto f = fieldFor(key, type);
+    if (!(value >= f.min && value <= f.max && std::trunc(value) == value))
+        throw std::runtime_error("Enter a whole number from " + std::to_string(f.min) +
+                                 " to " + std::to_string(f.max));
+    if (property(i, key) == value)
+        return;
+    Bytes b = bytes();
+    put(b, state.first + i * stride + f.offset, uint32_t(int64_t(value)), f.width);
+    commit(std::move(b), type == waypoint && (key == Property::Route || key == Property::Waypoint));
 }
 void Document::edit(size_t i, double x, double y, double z, double heading) {
     require(i < objects().size(), "Select an object");

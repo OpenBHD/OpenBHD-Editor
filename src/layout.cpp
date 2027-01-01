@@ -1,29 +1,32 @@
 #include "icons.hpp"
 #include "interface.hpp"
+#include "renderer.hpp"
 #include <array>
 #include <cstdio>
-static string number(double v) {
-  char buf[40];
-  std::snprintf(buf, sizeof buf, "%.2f", v);
-  return buf;
-}
 void Editor::button(int x, int y, int w, int h, string s, string cmd,
                     bool active, bool enabled, bool flat) {
+  SDL_Rect box{x, y, w, h};
+  learn.target(cmd, box);
   if (!flat || active) {
-    rect(x, y, w, h, active ? p.accent : p.line);
-    rect(x + 1, y + 1, w - 2, h - 2, active ? p.active : p.panel);
-    if ((theme == 4 || theme == 5) && !active) {
-      rect(x, y, w - 1, 1, theme == 4 ? 0xffffff : 0x65696d);
-      rect(x, y, 1, h - 1, theme == 4 ? 0xffffff : 0x65696d);
-    }
+    rect(x, y, w, h,
+         active ? (classic() ? (theme == 4 ? 0xe1e1e1 : 0x535d68) : p.active)
+                : p.panel);
+    frame(x, y, w, h, active);
+    if (active && !classic())
+      rect(x + 1, y + h - 3, w - 2, 2, p.accent);
   }
   bool icon = hasIcon(cmd) && (!flat || cmd == s);
   auto color = !enabled ? p.muted : active ? p.accent : p.text;
   int tw = c->width(s), pad = icon ? 21 : 0;
-  int start = flat ? 9 : std::max(4, (w - tw - pad) / 2);
+  bool compact = icon && (w <= pad + 10 || s.empty());
+  if (compact)
+    hints.push_back({box, cmd});
+  int start = compact ? (w - 16) / 2
+              : flat  ? 9
+                      : std::max(4, (w - tw - pad) / 2);
   if (icon)
     drawIcon(*c, cmd, x + start, y + (h - 16) / 2, color);
-  if (w > pad + 10)
+  if (!compact && w > pad + 10)
     label(x + start + pad, y + (h - 16) / 2, s, color, false,
           w - start - pad - 4);
   if (enabled)
@@ -35,6 +38,11 @@ void Editor::draw(Canvas &canvas) {
   height = c->h;
   p = appearance.visible() ? appearance.preview() : savedPalette;
   hits.clear();
+  hints.clear();
+  side = std::clamp(preferredSide, 252, std::max(252, width - 540));
+  view.spacing = grids[gridIndex];
+  if (bindings.visible())
+    return bindings.draw(canvas, p);
   if (audio) {
     audio->draw(canvas, p);
     return;
@@ -65,7 +73,7 @@ void Editor::draw(Canvas &canvas) {
   }
   const int bottom = height - 27;
   rect(0, 0, width, height, p.base);
-  rect(0, 30, width, 40, p.panel);
+  rect(0, 27, width, bar - 28, p.panel);
   rect(0, bar, side - 4, bottom - bar, p.panel);
   const string heads[] = {"File",       "Edit", "View",    "Camera",
                           "Appearance", "Help", "Terrain", "Tools"};
@@ -74,30 +82,18 @@ void Editor::draw(Canvas &canvas) {
     int w = c->width(heads[i]) + 24;
     if (menu == i)
       left = x;
-    button(x, 1, w, 28, heads[i], "menu" + to_string(i), menu == i, true, true);
+    button(x, 1, w, 25, heads[i], "menu" + to_string(i), menu == i, true, true);
     x += w;
   }
-  if (width > 1100)
-    button(x + 12, 3, 174, 24, "Find command   Ctrl+K", "Find command");
-  label(width - 340, 7, source + (dirty() ? " *" : ""), p.accent, true, 350);
-  x = 7;
-  for (string s : {"Open", "Save", "Undo", "Redo", "Select", "Move", "Rotate",
-                   "Height", "Top View", "3D View", "Wireframe", "Focus",
-                   "Events", "Script", "Playtest"}) {
-    int w = c->width(s) + 17 + (hasIcon(s) ? 21 : 0);
-    if (width < 1360 && hasIcon(s) && (width < 1150 || x < 190 || s == "Focus"))
-      w = 29;
-    bool active =
-        s == std::vector<string>{"Select", "Move", "Rotate", "Height"}[mode] ||
-        (s == "Top View" && view.top) || (s == "3D View" && !view.top) ||
-        (s == "Wireframe" && view.wire);
-    bool enabled = s == "Open" || (loaded() && (s != "Undo" || doc.canUndo()) &&
-                                   (s != "Redo" || doc.canRedo()));
-    button(x, 36, w, 27, s, s, active, enabled);
-    x += w + 3;
-    if (s == "Save" || s == "Redo" || s == "Height")
-      x += 8;
+  if (width - x > 320) {
+    button(x + 8, 2, 196, 23,
+           "Find command   " + bindings.label("Find command"), "Find command");
+    x += 212;
   }
+  const string heading = source + (dirty() ? " *" : "");
+  label(std::max(x + 6, width - 12 - c->width(heading, true)), 5, heading,
+        p.accent, true, width - x - 18);
+  toolbar();
   if (loaded() && width > side + 4 && bottom > bar)
     view.draw(canvas, side, bar, width - side - 3, bottom - bar, doc, sel);
   else {
@@ -116,76 +112,24 @@ void Editor::draw(Canvas &canvas) {
     rect(x0, y0, 1, h, p.accent);
     rect(x0 + w, y0, 1, h, p.accent);
   }
-  label(12, 85, "Grid and display", p.text, true);
-  button(10, 111, 106, 26, "Grid", "Grid", view.grid);
-  button(122, 111, 108, 26, "Snap 1 m", "Snap", snap);
-  button(10, 142, 106, 26, "Markers", "Markers", view.markers);
-  button(122, 142, 108, 26, "Ground", "Ground", false, selected() && hasScene);
-  label(12, 179, "Show", p.text, true);
-  for (int i = 0; i < 4; ++i) {
-    string s = std::array<string, 4>{"Vehicles", "Buildings", "Mission markers",
-                                     "People"}[i];
-    button(10 + i % 2 * 112, 201 + i / 2 * 29, 108, 26, i == 2 ? "Starts" : s,
-           s, view.show[i]);
-  }
-  button(10, 268, 70, 29, "Info", "Info", !list);
-  button(83, 268, 74, 29, "Objects", "Objects", list && !library);
-  button(160, 268, 70, 29, "Library", "Library", list && library);
-  int y = 308;
-  if (list) {
-    objectList(y, bottom);
-  } else if (selected()) {
-    auto &o = object();
-    label(13, y,
-          o.type == 6001    ? "Player start"
-          : o.type == 6005  ? "Waypoint"
-          : o.model.empty() ? "Object " + to_string(o.type)
-                            : o.model,
-          p.text, true, 216);
-    label(13, y + 22,
-          "SSN " + to_string(o.id) + "     Type " + to_string(o.type), p.muted);
-    y += 56;
-    label(12, y, "Transform", p.text, true);
-    y += 24;
-    string keys[] = {"East X", "North Y", "Height Z", "Heading",
-                     "Team",   "Group",   "Route",    "Waypoint"};
-    string values[] = {number(o.x),        number(o.y),
-                       number(o.z),        to_string(o.heading),
-                       to_string(o.team),  to_string(o.group),
-                       to_string(o.route), to_string(o.waypoint)};
-    for (int i = 0; i < 8 && y + 25 < bottom - 108; ++i, y += 26) {
-      label(13, y + 4, keys[i], p.muted);
-      rect(110, y, 120, 25, field == i ? p.active : p.field);
-      label(118, y + 4, field == i ? entry + "_" : values[i],
-            field == i ? p.accent : p.text, false, 107);
-      if (i < 4)
-        hits.push_back({{110, y, 120, 25}, [this, i] {
-                          field = i;
-                          entry.clear();
-                        }});
-    }
-  }
-  if (!list) {
-    if (group.size() > 1)
-      label(12, bottom - 121, to_string(group.size()) + " selected", p.accent,
-            true);
-    int i = 0;
-    for (string s :
-         {"Focus", "Objects", "Copy", "Paste", "Duplicate", "Delete"}) {
-      button(10 + i % 2 * 112, bottom - 99 + i / 2 * 32, 108, 28, s, s, false,
-             s == "Paste" ? doc.canPaste() : selected());
-      ++i;
-    }
-  }
+  sidebar(bottom);
   label(10, bottom + 6,
         to_string(doc.objects().size()) + " objects     " +
             to_string(loaded() ? doc.events() : 0) + " events",
         p.muted);
-  label(side + 8, bottom + 6,
-        notice.empty() ? "Right drag to orbit     Middle drag to pan     Wheel "
-                         "to zoom     F to focus"
-                       : notice,
-        p.muted, false, width - side - 16);
+  string status = notice;
+  if (!hover.empty())
+    status = hover + "    " + bindings.label(hover);
+  else if (resizing)
+    status = "Inspector width  " + to_string(side) + " px";
+  else if (status.empty() && group.size() > 1)
+    status = to_string(group.size()) + " objects selected";
+  else if (status.empty())
+    status = "Right drag to orbit     Middle drag to pan     Wheel to zoom";
+  string renderer = preview::status();
+  int end = width - 12 - c->width(renderer);
+  label(end, bottom + 6, renderer, p.muted);
+  label(side + 8, bottom + 6, status, p.muted, false, end - side - 20);
   if (appearance.visible()) {
     appearance.draw(canvas, savedPalette);
     return;
@@ -194,6 +138,7 @@ void Editor::draw(Canvas &canvas) {
     drawFind();
     return;
   }
+  learn.draw(*this);
   if (menu >= 0)
     menus(left);
 }
@@ -241,4 +186,38 @@ void Editor::campaigns() {
   }
   button(x + 425, y + 526, 395, 30, "Cancel", "Cancel");
   hits.back().click = [this] { choosing = false; };
+}
+
+void Editor::toolbar() {
+  static const std::array<string, 17> names = {
+      "Open",    "Save",    "Undo",     "Redo",    "Select",    "Move",
+      "Rotate",  "Height",  "Top View", "3D View", "Wireframe", "Focus",
+      "Markers", "Minimap", "Events",   "Script",  "Playtest"};
+  std::array<int, names.size()> widths;
+  int total = 48;
+  for (size_t i = 0; i < names.size(); ++i) {
+    widths[i] = c->width(names[i]) + 36;
+    total += widths[i] + 2;
+  }
+  for (int i : {0, 1, 2, 3, 11, 12, 13, 10, 8, 9, 14, 15, 5, 6, 7, 4, 16}) {
+    if (total <= width)
+      break;
+    total -= widths[i] - 29;
+    widths[i] = 29;
+  }
+  int x = 6;
+  for (int i = 0; i < int(names.size()); ++i) {
+    auto &s = names[i];
+    bool active = i == 4 + mode || (i == 8 && view.top) ||
+                  (i == 9 && !view.top) || (i == 10 && view.wire) ||
+                  (i == 12 && view.markers) || (i == 13 && view.minimap);
+    bool enabled = !i || (loaded() && (i != 2 || doc.canUndo()) &&
+                          (i != 3 || doc.canRedo()));
+    button(x, 32, widths[i], 28, s, s, active, enabled);
+    x += widths[i] + 2;
+    if (i == 1 || i == 3 || i == 7 || i == 13) {
+      rect(x + 3, 35, 1, 22, p.line);
+      x += 8;
+    }
+  }
 }

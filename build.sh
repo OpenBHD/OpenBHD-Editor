@@ -15,6 +15,17 @@ case "$("$cxx" -dumpmachine)" in
         set -- $(pkg-config --cflags --libs 'sdl3 >= 3.2' fontconfig freetype2) -fPIE -pie -Wl,-z,relro,-z,now
         ext= ;;
 esac
+if [ "${OPENGL:-1}" = 1 ]; then
+    cp src/glscene.vert src/gpu.frag "$out/"
+    set -- -DOPENBHD_GL "$@"
+fi
+# The Vulkan backend is optional. Request it explicitly in release builds.
+if [ "${GPU:-auto}" = 1 ] || { [ "${GPU:-auto}" = auto ] && command -v glslangValidator >/dev/null; }; then
+    for stage in vert frag; do
+        glslangValidator -V "src/gpu.$stage" -o "$out/gpu.$stage.spv"
+    done
+    set -- -DOPENBHD_GPU "$@"
+fi
 if [ -n "${OPENBHD_ENGINE:-}" ]; then
     native="$OPENBHD_ENGINE/native"
     set -- -DOPENBHD_ENGINE -I"$native" "$native/runtime.cpp" "$native/world.cpp" "$@"

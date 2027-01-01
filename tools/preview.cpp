@@ -3,6 +3,7 @@
 #include "motion.hpp"
 #include "terrain.hpp"
 #include <iostream>
+#include <cmath>
 #include <map>
 #include <set>
 #ifdef _WIN32
@@ -16,7 +17,7 @@ using Mesh = std::vector<Triangle>;
 using Image = std::shared_ptr<const Bytes>;
 
 static void exportScene(std::ostream &out, const fs::path &root, const std::string &code,
-                        const std::set<int> &extras) {
+                        const std::set<int> &extras, GroundTiles *tiles = nullptr, Terrain *detail = nullptr) {
     auto write = [&](auto value) {
         static_assert(sizeof(value) == 4);
         out.write(reinterpret_cast<const char *>(&value), 4);
@@ -31,6 +32,13 @@ static void exportScene(std::ostream &out, const fs::path &root, const std::stri
     m.waterLevel = 0; // Stream consumers may apply the document waterline after loading.
 #endif
     Terrain t = loadTerrain(root, m);
+    if (tiles) *tiles = std::move(t.tiles);
+    if(detail){
+        detail->detail = std::move(t.detail);
+        detail->detailSize=t.detailSize;
+        detail->detailMean=t.detailMean;
+        detail->detailRepeat=t.detailRepeat;
+    }
     for (auto type : extras) {
         Object item;
         item.type = type;
@@ -86,6 +94,8 @@ static void exportScene(std::ostream &out, const fs::path &root, const std::stri
             }
         block(tile);
     }
+    // TS06 includes invalid UVs on model 6233. Limit the conversion to the retail exporter.
+    auto coordinate = [](float v) { return std::isfinite(v) && std::abs(v) < 1e6f ? v : 0.f; };
     for (auto &[type, mesh] : meshes) {
         write(type);
         write(int(mesh->size() * 3));
@@ -98,7 +108,7 @@ static void exportScene(std::ostream &out, const fs::path &root, const std::stri
             for (auto v : {face.a, face.b, face.c}) {
                 const auto uv = face.uv[i++];
                 vertices.insert(vertices.end(),
-                                {float(v.x), float(v.z), float(v.y), float(uv.x), float(uv.y),
+                                {float(v.x), float(v.z), float(v.y), coordinate(uv.x), coordinate(uv.y),
                                  float(id), float(face.color & 0xffffff),
                                  float(.72 + .28 * std::abs(n.y * .85 + n.x * .4 + n.z * .3))});
             }
@@ -119,7 +129,7 @@ int main(int argc, char **argv) {
         std::set<int> extra;
         for (int i = 3; i < argc; ++i)
             extra.insert(std::stoi(fs::path(argv[i]).string()));
-        exportScene(argv[1], fs::path(argv[2]).string(), extra);
+        exportScene(std::cout, argv[1], fs::path(argv[2]).string(), extra);
         return std::cout ? 0 : 1;
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';

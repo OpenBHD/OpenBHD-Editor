@@ -4,6 +4,8 @@ import json
 import struct
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 
 def request(method, **params):
@@ -52,3 +54,95 @@ if any(t["name"] == "viewport_capture" for t in r[2]["result"]["tools"]):
     assert struct.unpack(">II", png[16:24]) == (960, 540)
     print("PNG capture passed")
 print("Read-only MCP checks passed")
+
+assert not content(3)["editable"]
+assert all(tool["annotations"]["readOnlyHint"] for tool in r[2]["result"]["tools"])
+exe, game = sys.argv[1:3]
+blocked = subprocess.run([exe, "--mcp-edit", game, "BH01", game], input="",
+                         capture_output=True, text=True, timeout=40)
+assert blocked.returncode == 1
+with tempfile.TemporaryDirectory() as root:
+    folder = Path(root)
+    with subprocess.Popen([exe, "--mcp-edit", game, "BH01", root], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as client:
+        def rpc(method, **params):
+            msg = dict(jsonrpc="2.0", id=1, method=method, params=params)
+            print(json.dumps(msg), file=client.stdin, flush=True)
+            return json.loads(client.stdout.readline())
+
+        def call(tool, bad=False, **kwargs):
+            response = rpc("tools/call", name=tool, arguments=kwargs)
+            if bad:
+                assert "error" in response, (tool, response)
+                return
+            assert "result" in response, (tool, response)
+            return json.loads(response["result"]["content"][0]["text"])
+
+        rpc("initialize", protocolVersion="2025-06-18", capabilities={},
+            clientInfo={"name": "test", "version": "1"})
+        assert call("editor_status")["editable"]
+        assert call("object_list", type=6001)["total"] > 0
+        first = call("object_inspect", index=1)
+        ssn = first["ssn"]
+        call("object_inspect", bad=True, index=1, ssn=ssn)
+        call("object_delete", bad=True)
+        call("object_update", bad=True, index=1000000, z=30)
+        call("object_property", bad=True, index=1, property="group", value=128)
+        call("event_update", bad=True, index=0, actions=[[1]])
+        call("event_update", bad=True, index=0, actions=[[2**31] * 8])
+        call("history_undo", bad=True)
+        for name in ["../escape", "a/b", "", "a.bms", "nul\0x", "a"*49]:
+            call("mission_save", bad=True, name=name)
+        assert not any(folder.iterdir())
+        call("mission_save", name="baseline")
+        path = folder / "baseline" / "BH01.bms"
+        original = path.read_bytes()
+        assert path.with_suffix(".bms.base").read_bytes() == b"BH01"
+        assert call("viewport_focus", index=1)["index"] == 1
+        moved = call("object_update", index=1, x=first["x"] + 1)
+        assert moved["x"] == first["x"] + 1
+        assert call("editor_status")["dirty"]
+        call("mission_save", bad=True, name="baseline")
+        assert path.read_bytes() == original
+        call("mission_save", name="modified")
+        assert (folder / "modified" / "BH01.bms").read_bytes() != original
+        call("history_undo")
+        assert first == call("object_inspect", index=1)
+        call("history_redo")
+        assert moved == call("object_inspect", index=1)
+        call("history_undo")
+        assert call("object_property", index=1, property="group", value=20)["group"] == 20
+        call("history_undo")
+        event = call("event_inspect", index=0)
+        new = call("event_update", index=0, actions=event["actions"] + [[0]*8])
+        assert len(new["actions"]) == len(event["actions"]) + 1
+        call("history_undo")
+        assert call("event_inspect", index=0) == event
+        call("object_copy", index=1)
+        for tool in ["object_paste", "object_duplicate"]:
+            params = {} if tool == "object_paste" else {"index": 1}
+            pasted = call(tool, dx=4, **params)
+            assert pasted["x"] == first["x"] + 4
+            assert call("object_inspect", ssn=pasted["ssn"]) == pasted
+            call("object_delete", ssn=pasted["ssn"])
+            call("history_undo")
+            call("history_undo")
+        call("mission_save", name="restored")
+        assert (folder / "restored" / "BH01.bms").read_bytes() == original
+        script = call("script_read", start=1, count=1)
+        assert call("script_replace", revision=script["revision"], text="café")["bytes"] == 4
+        call("script_replace", bad=True, revision=script["revision"], text="stale")
+        assert call("script_read")["text"] == "café"
+        point = dict(x=first["x"], y=first["y"])
+        water = call("terrain_inspect", **point)["water"]
+        assert call("water_set", height=water+1)["changed"]
+        assert call("terrain_undo")["water"] == water
+        assert call("terrain_redo")["water"] == water+1
+        assert call("terrain_sculpt", radius=3, delta=2, **point)["changed"]
+        call("mission_save", name="terrain")
+        assert (folder / "terrain" / "BH01.wac").read_bytes() == b"caf\xe9"
+        assert (folder / "terrain" / "BH01.land").stat().st_size > 12
+        assert not call("editor_status")["dirty"]
+        client.stdin.close()
+        assert client.wait(timeout=5) == 0
+print("MCP edit, event, history, selection and save checks passed")

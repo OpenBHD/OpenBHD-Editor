@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <iosfwd>
 #include <memory>
 #include <tuple>
@@ -16,6 +17,7 @@ struct Land;
 
 class View {
     friend class ModelViewer;
+    friend class AuxiliaryView;
     std::shared_ptr<SceneData> data;
     std::shared_ptr<Land> land;
     double defaultWater = 0;
@@ -26,8 +28,9 @@ class View {
     std::vector<float> depth;
     using Geometry = std::tuple<double, double, double, int, int, int>;
     std::vector<Geometry> geometry;
-    std::array<double, 16> camera{};
+    std::array<double, 17> camera{};
     bool cached = false;
+    int cachedBackend = -1;
     std::shared_ptr<View> other;
     int mapX = 0, mapY = 0, mapSize = 0;
     double mapScale = 1;
@@ -36,6 +39,8 @@ class View {
 
   public:
     double x = 0, y = 0, z = 0, yaw = 30, pitch = 24, distance = 40, water = 0;
+    int spacing = 10;
+    std::function<uint32_t(int,int,uint32_t)> groundMaterial;
     bool top = false, wire = false, grid = false, markers = true;
     bool minimap = false, split = false;
     bool show[4] = {true, true, true, true};
@@ -49,6 +54,10 @@ class View {
     bool setWater(double meters);
     bool undoLand();
     bool redoLand();
+    void setDetail(const std::vector<uint8_t>&, int, double, double);
+    double splitRatio = .5;
+    bool horizontal = false;
+    int divider() const {return horizontal?upper+h:left+w;}
     void loadStream(std::istream &);
     void load(const std::filesystem::path &path);
     void focus(double east, double north, double height) {

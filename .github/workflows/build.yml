@@ -58,19 +58,23 @@ jobs:
           OPENBHD_ENGINE: engine
         run: |
           sudo apt-get update
+          sudo apt-get install -y glslang-tools
+          export GPU=1
           if [[ "$TARGET" == Windows ]]; then
             sudo apt-get install -y g++-mingw-w64-x86-64-posix
             sh tools/fetch_sdl_mingw.sh sdk
             export CXX=x86_64-w64-mingw32-g++-posix SDL3_MINGW=sdk/x86_64-w64-mingw32
           else
             sudo apt-get install -y libsdl3-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core
+            sudo apt-get install -y mesa-vulkan-drivers libvulkan1 libegl1 libgl1-mesa-dri libgl1
             sh test.sh
+            sh tests/gpu.sh
           fi
           sh tools/fetch_json.sh deps
           export JSON_INCLUDE=deps
           sh build.sh
           mkdir OpenBHD-Editor
-          cp -r dist LICENSE LICENSE-icons.txt LICENSE-json.txt README.md STATUS.md MCP.md OpenBHD-Editor/
+          cp -r dist docs LICENSE LICENSE-icons.txt LICENSE-json.txt README.md STATUS.md MCP.md OpenBHD-Editor/
           if [[ "$TARGET" == Windows ]]; then cp sdk/LICENSE.txt OpenBHD-Editor/dist/SDL3-LICENSE.txt; fi
           zip -qr "OpenBHD-Editor-$TARGET-x64.zip" OpenBHD-Editor
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

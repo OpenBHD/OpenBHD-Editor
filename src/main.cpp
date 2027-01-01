@@ -7,6 +7,13 @@
 #endif
 int main(int argc, char **argv) {
   try {
+    if (argc > 1 && std::string(argv[1]) == "--mcp-edit") {
+      if (argc != 5 || !*argv[4]) {
+        std::cerr << "Usage: OpenBHD-Editor --mcp-edit GAME CODE FOLDER\n";
+        return 2;
+      }
+      return runMcp(fs::u8path(argv[2]), argv[3], fs::u8path(argv[4]));
+    }
     if (argc > 1 && std::string(argv[1]) == "--mcp") {
       if (argc != 4) {
         std::cerr << "Usage: OpenBHD-Editor --mcp GAME CODE\n";
@@ -22,6 +29,20 @@ int main(int argc, char **argv) {
       if (std::ifstream(app.prefs) >> n && n >= 0 && n <= 6)
         app.theme = n;
     }
+    app.readLayout();
+    if (argc < 3 && !app.prefs.empty()) {
+      std::ifstream input(app.prefs.parent_path() / "campaign-root.txt",
+                          std::ios::binary);
+      std::string dir;
+      if (input && std::getline(input, dir) && dir.size() < 32768) {
+        auto path = fs::u8path(dir);
+        std::error_code ec;
+        if (path.is_absolute() && fs::is_directory(path, ec))
+          app.game = path;
+      }
+    }
+    app.bindings.load(app.prefs);
+    app.learn.start(app.prefs, argc == 1);
     app.savedPalette = app.appearance.load(app.theme, app.prefs);
     if (argc == 3) {
       app.hasScene =
