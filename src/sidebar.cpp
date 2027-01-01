@@ -1,4 +1,5 @@
 #include "atomic.hpp"
+#include "catalogue.hpp"
 #include "icons.hpp"
 #include "interface.hpp"
 #include <cstdio>
@@ -9,8 +10,8 @@ void Editor::readLayout() {
   int w, g, n;
   bool order, s;
   std::ifstream f(prefs.parent_path() / "layout.txt");
-  if (f >> w >> order >> g >> n >> s && w >= 252 && w <= 500 && g >= 0 &&
-      g < 9 && n >= 0 && n < 9) {
+  if (f >> w >> order >> g >> n >> s && w >= 252 && w <= 500 && g >= 0 && g < 9 &&
+      n >= 0 && n < 9) {
     preferredSide = w;
     swapSections = order;
     gridIndex = g;
@@ -18,7 +19,11 @@ void Editor::readLayout() {
     snap = s;
   }
 }
-void Editor::writeLayout() {
+void Editor::writeLayout() { layoutPending = true; }
+void Editor::flushLayout() {
+  if (!layoutPending)
+    return;
+  layoutPending = false;
   if (prefs.empty())
     return;
   try {
@@ -48,8 +53,7 @@ void Editor::frame(int x, int y, int w, int h, bool inset) {
   }
   bool light = theme == 4;
   uint32_t hi = light ? 0xffffff : 0x60676f, lo = light ? 0x888888 : 0x25282c,
-           border = light ? 0x181818 : 0x101214,
-           rule = light ? 0xdddddd : 0x484e56;
+           border = light ? 0x181818 : 0x101214, rule = light ? 0xdddddd : 0x484e56;
   if (inset) {
     edge(lo, hi);
     edge(border, rule);
@@ -152,14 +156,9 @@ void Editor::sidebar(int bottom) {
   }
   if (selected()) {
     const auto &o = object();
-    label(12, y,
-          o.type == 6001    ? "Player start"
-          : o.type == 6005  ? "Waypoint"
-          : o.model.empty() ? "Object " + to_string(o.type)
-                            : o.model,
-          p.text, true, right - 14);
-    label(12, y + 19,
-          "SSN " + to_string(o.id) + "     Type " + to_string(o.type), p.muted);
+    label(12, y, editor::modelName(o), p.text, true, right - 14);
+    label(12, y + 19, "SSN " + to_string(o.id) + "     Type " + to_string(o.type),
+          p.muted);
     y += 43;
     button(10, y, half - 1, 25, "Object", "Object fields", propertyPage == 0);
     button(11 + half, y, half - 1, 25, "Behavior", "Behavior fields",
@@ -185,15 +184,11 @@ void Editor::sidebar(int bottom) {
     for (int i = propertyPage * 8; i < propertyPage * 8 + 8; ++i, y += h) {
       char value[50];
       if (i < 3)
-        std::snprintf(value, sizeof value, "%.2f",
-                      i == 0   ? o.x
-                      : i == 1 ? o.y
-                               : o.z);
-      string text =
-          i < 3 ? value
-          : i == 3
-              ? to_string(o.heading)
-              : to_string(doc.property(sel, propertyAt(i, o.type == 6001)));
+        std::snprintf(value, sizeof value, "%.2f", i == 0 ? o.x : i == 1 ? o.y : o.z);
+      string text = i < 3 ? value
+                    : i == 3
+                        ? to_string(o.heading)
+                        : to_string(doc.property(sel, propertyAt(i, o.type == 6001)));
       label(13, y + (h - 16) / 2, names[i], p.muted);
       int x = half + 1, w = right - x;
       rect(x, y, w, h - 1, field == i ? p.active : p.field);
@@ -208,10 +203,32 @@ void Editor::sidebar(int bottom) {
   }
   int i = 0;
   for (string s : {"Focus", "Ground", "Copy", "Paste", "Duplicate", "Delete"}) {
-    button(10 + i % 2 * (half + 1), bottom - 87 + i / 2 * 29, half - 1, 26, s,
-           s, false,
-           s == "Paste" ? doc.canPaste()
-                        : selected() && (s != "Ground" || hasScene));
+    button(10 + i % 2 * (half + 1), bottom - 87 + i / 2 * 29, half - 1, 26, s, s, false,
+           s == "Paste" ? doc.canPaste() : selected() && (s != "Ground" || hasScene));
     ++i;
   }
+}
+
+void Editor::loadSettings(bool welcome) {
+  if (char *dir = SDL_GetPrefPath("OpenBHD", "Editor")) {
+    prefs = fs::u8path(dir) / "appearance.txt";
+    SDL_free(dir);
+    int n;
+    if (std::ifstream(prefs) >> n && n >= 0 && n <= 6)
+      theme = n;
+  }
+  readLayout();
+  if (!prefs.empty()) {
+    std::ifstream input(prefs.parent_path() / "campaign-root.txt", std::ios::binary);
+    std::string dir;
+    if (input && std::getline(input, dir) && dir.size() < 32768) {
+      auto path = fs::u8path(dir);
+      std::error_code ec;
+      if (path.is_absolute() && fs::is_directory(path, ec))
+        game = rememberedGame = path;
+    }
+  }
+  bindings.load(prefs);
+  learn.start(prefs, welcome);
+  savedPalette = appearance.load(theme, prefs);
 }

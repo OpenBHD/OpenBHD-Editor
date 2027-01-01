@@ -1,12 +1,20 @@
+#pragma once
+#include "areas.hpp"
+#include "debugger.hpp"
+#include "versions.hpp"
+#include "cinema.hpp"
+#include "metrics.hpp"
 #include "audio.hpp"
 #include "bindings.hpp"
 #include "camera.hpp"
+#include "compound.hpp"
 #include "events.hpp"
 #include "learn.hpp"
 #include "model.hpp"
+#include "paint.hpp"
 #include "profile.hpp"
+#include "scene_tools.hpp"
 #include "texture.hpp"
-#pragma once
 #include "appearance.hpp"
 #include "document.hpp"
 #include "platform.hpp"
@@ -24,24 +32,64 @@ using std::to_string;
 struct Palette {
   uint32_t base, panel, field, text, muted, accent, line, active;
 };
-constexpr Palette colors[] = {{0x191c20, 0x25282d, 0x1b1e22, 0xf2f4f6, 0xb6bbc1,
-                               0xffb649, 0x41454a, 0x493c29},
-                              {0x141f2a, 0x203040, 0x15202b, 0xf2f4f6, 0xbac6d6,
-                               0x6dccfd, 0x425369, 0x294861},
-                              {0x1b211c, 0x272e27, 0x1b211c, 0xf2f4f6, 0xc1cbbf,
-                               0xb8d482, 0x475044, 0x39472e},
-                              {0xffffff, 0xebece9, 0xffffff, 0x161b21, 0x464d53,
-                               0x006a66, 0xc7cdcb, 0xcce5df},
-                              {0xdddddd, 0xc6c6c6, 0xffffff, 0x000000, 0x252525,
-                               0x000080, 0x888888, 0xb0bdd9},
-                              {0x292d31, 0x373b40, 0x202326, 0xf1f1ef, 0xb6ccff,
-                               0x9bcaff, 0x646b72, 0x21548c}};
+constexpr Palette colors[] = {
+    {0x191c20, 0x25282d, 0x1b1e22, 0xf2f4f6, 0xb6bbc1, 0xffb649, 0x41454a, 0x493c29},
+    {0x141f2a, 0x203040, 0x15202b, 0xf2f4f6, 0xbac6d6, 0x6dccfd, 0x425369, 0x294861},
+    {0x1b211c, 0x272e27, 0x1b211c, 0xf2f4f6, 0xc1cbbf, 0xb8d482, 0x475044, 0x39472e},
+    {0xffffff, 0xebece9, 0xffffff, 0x161b21, 0x464d53, 0x006a66, 0xc7cdcb, 0xcce5df},
+    {0xdddddd, 0xc6c6c6, 0xffffff, 0x000000, 0x252525, 0x000080, 0x888888, 0xb0bdd9},
+    {0x292d31, 0x373b40, 0x202326, 0xf1f1ef, 0xb6ccff, 0x9bcaff, 0x646b72, 0x21548c}};
 struct Hit {
   SDL_Rect box;
   std::function<void()> click;
 };
 struct Editor : App {
   editor::Document doc;
+  std::unique_ptr<editor::Document> templates;
+  bool liveMcp = false;
+  size_t generation = 0;
+  Paint paint;
+  SceneTools sceneTools;
+  editor::Compounds compounds;
+  Areas areas;
+  Debugger debugger;
+  Versions versions;
+  Cinema cinema;
+  Metrics metrics;
+  bool layoutPending = false;
+  void flushLayout();
+  bool animating() const override {
+    return (modeling && model.playing()) || cinema.playing() || debugger.playing();
+  }
+  void advance() override {
+    if (modeling)
+      model.tick();
+    else
+      debugger.tick();
+  }
+  void finish() override {
+    flushLayout();
+    debugger.close();
+  }
+  bool areaPanel = false, creating = false;
+  string newTitle;
+  void drawNew();
+  bool markerDialog = false, markerPlacing = false, markerReplace = true;
+  int markerField = 0;
+  editor::Marker marker;
+  std::array<string, 4> markerValues;
+  string markerError;
+  void openMarker();
+  void drawMarker();
+  void markerInput(const SDL_Event &);
+  void armMarker();
+  size_t insertMarker(const editor::Marker &, double x, double y, double z);
+  void newEvent(const SDL_Event &);
+  void loadCampaign(const fs::path &, const string &);
+  void ensureScript();
+  void blank(const string &);
+  void setStarts(int count, double spacing = 1.5);
+  const editor::Document &librarySource() const { return templates ? *templates : doc; }
   View view;
   Script script;
   std::unique_ptr<AudioPanel> audio;
@@ -57,6 +105,14 @@ struct Editor : App {
   CameraTools camera;
   ModelViewer model;
   bool modeling = false;
+  bool modelDirty() const override { return modeling && model.dirty(); }
+  void modelFile(const string &path, bool exporting) override;
+  void closeModel() override {
+    if (modeling) {
+      modeling = false;
+      model = ModelViewer{};
+    }
+  }
   bool eventPanel = false, findPanel = false;
   string term;
   int match = 0;
@@ -86,12 +142,12 @@ struct Editor : App {
     menu = -1;
   }
   void campaigns();
-  fs::path path, prefs;
+  fs::path path, prefs, rememberedGame;
   string source, notice, entry;
-  int sel = -1, mode = 0, menu = -1, theme = 0, field = -1, scroll = 0, mx = 0,
-      my = 0, width = 0, height = 0;
-  bool hasScene = false, list = false, snap = false, drag = false,
-       rotate = false, pan = false;
+  int sel = -1, mode = 0, menu = -1, theme = 0, field = -1, scroll = 0, mx = 0, my = 0,
+      width = 0, height = 0;
+  bool hasScene = false, list = false, snap = false, drag = false, rotate = false,
+       pan = false;
   double startX = 0, startY = 0, ox = 0, oy = 0, oz = 0, heading = 0;
   int downX = 0, downY = 0;
   Bindings bindings;
@@ -107,6 +163,7 @@ struct Editor : App {
     return snap ? std::round(n / snaps[snapIndex]) * snaps[snapIndex] : n;
   }
   double copyX = 0, copyY = 0;
+  void loadSettings(bool welcome);
   void readLayout();
   void writeLayout();
   void sidebar(int bottom);
@@ -125,9 +182,7 @@ struct Editor : App {
   Palette p = colors[0];
   Canvas *c = nullptr;
   bool loaded() const { return !doc.bytes().empty(); }
-  bool selected() const {
-    return sel >= 0 && size_t(sel) < doc.objects().size();
-  }
+  bool selected() const { return sel >= 0 && size_t(sel) < doc.objects().size(); }
   const editor::Object &object() const { return doc.objects().at(sel); }
   void draw(Canvas &) override;
   void event(const SDL_Event &) override;
@@ -136,7 +191,8 @@ struct Editor : App {
   void focus();
   void reset();
   bool dirty() const override {
-    return (eventPanel && events.dirty()) || view.landDirty() || doc.dirty() ||
+    return cinema.dirty() || (areaPanel && areas.dirty()) || compounds.dirty() ||
+           (eventPanel && events.dirty()) || view.landDirty() || doc.dirty() ||
            script.dirty() || (field >= 0 && !entry.empty());
   }
   bool save() override;
@@ -150,8 +206,7 @@ struct Editor : App {
     for (int j = std::max(y, 0); j < std::min(c->h, y + h); ++j)
       std::fill_n(c->pixels.begin() + size_t(j) * c->w + a, b - a, color);
   }
-  void label(int x, int y, string s, uint32_t color, bool bold = false,
-             int limit = 0) {
+  void label(int x, int y, string s, uint32_t color, bool bold = false, int limit = 0) {
     if (limit && c->width(s, bold) > limit) {
       while (!s.empty() && c->width(s + "...", bold) > limit) {
         size_t i = s.size() - 1;
@@ -163,6 +218,6 @@ struct Editor : App {
     }
     c->text(x, y, s, color, bold);
   }
-  void button(int x, int y, int w, int h, string s, string cmd,
-              bool active = false, bool enabled = true, bool flat = false);
+  void button(int x, int y, int w, int h, string s, string cmd, bool active = false,
+              bool enabled = true, bool flat = false);
 };

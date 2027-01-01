@@ -73,8 +73,8 @@ public:
     auto fill = [&](int x, int y, int w, int h, uint32_t color) {
       for (int j = y; j < std::min(y + h, c.h); ++j)
         if (j >= 0 && x >= 0 && x < c.w)
-          std::fill_n(c.pixels.begin() + size_t(j) * c.w + x,
-                      std::min(w, c.w - x), color);
+          std::fill_n(c.pixels.begin() + size_t(j) * c.w + x, std::min(w, c.w - x),
+                      color);
     };
     fill(0, 0, c.w, bar, p.panel);
     fill(0, bar - 1, c.w, 1, p.line);
@@ -101,24 +101,21 @@ public:
     view.draw(c, 0, bar, c.w, c.h - bar - 24, editor.doc, editor.sel);
     fill(0, c.h - 24, c.w, 24, p.panel);
     fill(0, c.h - 24, c.w, 1, p.line);
-    c.text(
-        8, c.h - 20,
-        c.w >= 660
-            ? "Left click to select     Right drag to orbit     Middle drag to "
-              "pan     Wheel to zoom"
-            : "Select with left click     Middle drag to pan     Wheel to zoom",
-        p.muted);
+    c.text(8, c.h - 20,
+           c.w >= 660
+               ? "Left click to select     Right drag to orbit     Middle drag to "
+                 "pan     Wheel to zoom"
+               : "Select with left click     Middle drag to pan     Wheel to zoom",
+           p.muted);
   }
 
   void event(const SDL_Event &e) override {
-    if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
-        e.type == SDL_EVENT_MOUSE_BUTTON_UP)
+    if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST || e.type == SDL_EVENT_MOUSE_BUTTON_UP)
       drag = 0;
     else if (e.type == SDL_EVENT_KEY_DOWN)
       command(editor.bindings.command(e.key, view, camera));
     else if (e.type == SDL_EVENT_MOUSE_WHEEL)
-      view.distance =
-          std::clamp(view.distance * std::pow(.85, e.wheel.y), 3., 500.);
+      view.distance = std::clamp(view.distance * std::pow(.85, e.wheel.y), 3., 500.);
     else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
       x = int(e.button.x);
       y = int(e.button.y);
@@ -132,8 +129,7 @@ public:
       }
       if (y >= bar + view.h)
         return;
-      if (e.button.button == SDL_BUTTON_MIDDLE ||
-          e.button.button == SDL_BUTTON_RIGHT) {
+      if (e.button.button == SDL_BUTTON_MIDDLE || e.button.button == SDL_BUTTON_RIGHT) {
         drag = e.button.button;
         return;
       }
@@ -141,8 +137,7 @@ public:
         return;
       if (view.inMap(x, y)) {
         auto point = view.point(x, y);
-        view.focus(point.first, point.second,
-                   view.ground(point.first, point.second));
+        view.focus(point.first, point.second, view.ground(point.first, point.second));
         return;
       }
       int id = view.pick(x, y);
@@ -173,8 +168,11 @@ public:
   }
 };
 
+std::unique_ptr<AuxiliaryPane> makeCameraPane(Editor &editor, bool top) {
+  return std::make_unique<AuxiliaryView>(editor, top);
+}
 void openSceneWindow(Editor &editor, bool top) {
   if (!editor.loaded())
     throw std::runtime_error("Open a mission first");
-  openAuxiliary("OpenBHD Camera", std::make_unique<AuxiliaryView>(editor, top));
+  openAuxiliary("OpenBHD Camera", makeCameraPane(editor, top));
 }

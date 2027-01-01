@@ -1,14 +1,25 @@
 #include "mcp.hpp"
 #include <iostream>
 #ifndef OPENBHD_MCP
-int runMcp(const std::filesystem::path &, const std::string &, const std::filesystem::path &) {
+int runMcp(const std::filesystem::path &, const std::string &, const std::filesystem::path &,
+           bool) {
     std::cerr << "Rebuild the editor with MCP enabled.\n";
     return 2;
 }
 #else
+#ifdef OPENBHD_ENGINE
+#include "simulation.hpp"
+#include "session.hpp"
+#include "hud.hpp"
+#include <chrono>
+#include <numeric>
+#endif
 #include "atomic.hpp"
+#include "catalogue.hpp"
 #include "campaign.hpp"
 #include "document.hpp"
+#include "interface.hpp"
+#include "live.hpp"
 #include "platform.hpp"
 #include "view.hpp"
 #include "wac.hpp"
@@ -45,15 +56,15 @@ string encode(const unsigned char *data, size_t length) {
     return out;
 }
 
-Json capture(View &view, const editor::Document &doc, int selected) {
-    Canvas c{960, 540, std::vector<uint32_t>(960 * 540)};
-    view.draw(c, 0, 0, c.w, c.h, doc, selected);
+Json pngFrame(Canvas c) {
+    if (c.w < 1 || c.h < 1 || c.pixels.size() > 9000000)
+        throw std::runtime_error("Capture exceeds 9 megapixels");
     for (auto &pixel : c.pixels)
         pixel |= 0xff000000;
     std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
         SDL_CreateSurfaceFrom(c.w, c.h, SDL_PIXELFORMAT_ARGB8888, c.pixels.data(), 4 * c.w),
         SDL_DestroySurface);
-    std::vector<unsigned char> png(4 * 1024 * 1024);
+    std::vector<unsigned char> png(c.pixels.size() * 5 + 65536);
     std::unique_ptr<SDL_IOStream, decltype(&SDL_CloseIO)> stream(
         SDL_IOFromMem(png.data(), png.size()), SDL_CloseIO);
     if (!surface || !stream || !SDL_SavePNG_IO(surface.get(), stream.get(), false))
@@ -81,7 +92,7 @@ const std::map<string, editor::Property> fields = {
     {"attributes", editor::Property::Attributes},
     {"removeIfMore", editor::Property::RemoveIfMore},
     {"removeIfLess", editor::Property::RemoveIfLess}};
-Json tools(bool edit) {
+Json tools(bool edit, bool live) {
     Json result = Json::array();
     bool writing = false;
     auto add = [&](string name, string description, Json properties,
@@ -106,6 +117,32 @@ Json tools(bool edit) {
                        {"type", number(0, 65535)},
                        {"group", number(0, 255)},
                        {"route", number(0, 255)}};
+#ifdef OPENBHD_ENGINE
+    Json probe = {{"start", number(1, 4)}, {"seconds", number(0, 30)}};
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    add("playtest_capture",
+        "First-person PNG from an isolated playtest. Default 5 seconds, neutral input.", probe);
+#endif
+    probe["ssn"] = number(1, 65535);
+    add("mission_trace",
+        "Trace objectives, event transitions, health, vehicle and optional watched SSN. Default 5 "
+        "seconds, neutral input.",
+        probe);
+    add("benchmark",
+        "Time engine simulation, scene passes and HUD on a private copy. Skip and warmup are "
+        "counts of 50 ms ticks.",
+        {{"start", number(1, 4)},
+         {"width", number(320, 1280)},
+         {"height", number(180, 720)},
+         {"frames", number(10, 300)},
+         {"warmup", number(0, 30)},
+         {"skip", number(0, 600)},
+         {"enhanced", {{"type", "boolean"}}}});
+#endif
+    add("library_list", "List available mission templates by source index.",
+        {{"offset", idx}, {"limit", number(1, 100)}, {"search", {{"type", "string"}}}});
+    add("area_inspect", "Read an area record. Coordinates are signed 16.16 fixed point.",
+        {{"index", idx}}, {"index"});
     add("mission_inspect", "Read the loaded mission title and counts.", Json::object());
     add("editor_status", "Session permissions, selection and history.", Json::object());
     add("mission_objects", "Page through filtered objects by zero-based index.", page);
@@ -129,10 +166,54 @@ Json tools(bool edit) {
          {"distance", number(3, 500, "number")},
          {"top", {{"type", "boolean"}}}});
 #if SDL_VERSION_ATLEAST(3, 4, 0)
+    if (live)
+        add("editor_capture", "Capture the last displayed editor frame, including its controls.",
+            Json::object());
     add("viewport_capture", "Render the session camera as a 960 by 540 PNG.", Json::object());
 #endif
     if (edit) {
         writing = true;
+        const Json code = {{"type", "string"}, {"pattern", "^(BH|TS)[0-9]{2}$"}};
+        add("mission_open", "Open an installed mission. Refuses to discard edits.",
+            {{"code", code}}, {"code"});
+        add("mission_new", "Use an installed map with a single start and empty script.",
+            {{"code", code}, {"title", {{"type", "string"}, {"maxLength", 31}}}},
+            {"code", "title"});
+        add("mission_starts", "Set one to four player starts.",
+            {{"count", number(1, 4)}, {"spacing", number(1, 20, "number")}}, {"count"});
+        add("marker_place",
+            "Place a player start, route waypoint or numbered destination. Supply slot, route or "
+            "number for the selected kind.",
+            {{"kind", {{"type", "string"}, {"enum", {"spawn", "waypoint", "destination"}}}},
+             {"x", pos},
+             {"y", pos},
+             {"z", pos},
+             {"heading", number(-360, 360)},
+             {"slot", number(1, 4)},
+             {"route", number(1, 124)},
+             {"radius", number(1, 65535)},
+             {"loop", {{"type", "boolean"}}},
+             {"number", number(1, 255)},
+             {"effect", {{"type", "string"}, {"maxLength", 31}}}},
+            {"kind", "x", "y", "z"});
+        add("area_update", "Replace one raw area or append at the current count.",
+            {{"index", idx},
+             {"record",
+              {{"type", "array"},
+               {"minItems", 8},
+               {"maxItems", 8},
+               {"items", number(INT32_MIN, INT32_MAX)}}}},
+            {"index", "record"});
+        add("object_place",
+            "Place a library template at world coordinates. Omit z to use ground height.",
+            {{"index", idx}, {"x", pos}, {"y", pos}, {"z", pos}}, {"index", "x", "y"});
+        add("terrain_paint", "Paint one color stroke using a packed 24-bit RGB value.",
+            {{"x", pos},
+             {"y", pos},
+             {"radius", number(1, 32)},
+             {"color", number(0, 0xffffff)},
+             {"strength", number(0, 1, "number")}},
+            {"x", "y", "radius", "color"});
         add("script_replace",
             "Replace in-memory Latin-1 WAC. Read first and pass the current revision.",
             {{"text", {{"type", "string"}, {"maxLength", 65536}}}, {"revision", idx}},
@@ -214,11 +295,26 @@ fs::path destination(const fs::path &game, const fs::path &workspace) {
     return folder;
 }
 
+#ifdef OPENBHD_ENGINE
+#include "mcp_simulation.inl"
+#endif
+
 struct Session {
-    editor::Document doc;
-    View view;
+    Editor &app;
+    editor::Document &doc;
+    View &view;
+    int &selected;
     fs::path game, workspace;
-    string script, savedScript;
+    string script;
+    explicit Session(Editor &editor)
+        : app(editor), doc(editor.doc), view(editor.view), selected(editor.sel) {}
+    void syncScript() {
+        app.ensureScript();
+        if (script != app.script.content()) {
+            script = app.script.content();
+            ++revision;
+        }
+    }
     int revision = 0;
     Json readScript(int start, int count) const {
         size_t begin = 0;
@@ -240,7 +336,6 @@ struct Session {
                 {"revision", revision},
                 {"text", wac::utf8(script.substr(begin, end - begin))}};
     }
-    int selected = -1;
     size_t index(const Json &args) const {
         check(args.contains("index") != args.contains("ssn"));
         const auto &rows = doc.objects();
@@ -263,7 +358,8 @@ struct Session {
         Json data = {{"index", i},
                      {"ssn", o.id},
                      {"type", o.type},
-                     {"model", o.model},
+                     {"model", editor::modelName(o)},
+                     {"alias", o.model},
                      {"partition", o.partition},
                      {"x", o.x},
                      {"y", o.y},
@@ -273,6 +369,10 @@ struct Session {
                      {"route", o.route},
                      {"waypoint", o.waypoint},
                      {o.type == 6001 ? "stance" : "team", o.team}};
+        if (detailed && o.type == 6088)
+            data["effect"] = doc.destinationEffect(i);
+        if (detailed && o.type == 6005 && o.route > 0 && o.route <= 124)
+            data["loop"] = doc.routeLoops(o.route);
         if (detailed)
             for (auto &f : fields) {
                 if (f.first == (o.type == 6001 ? "team" : "stance"))
@@ -302,7 +402,11 @@ struct Session {
             }
             view.saveLand(file);
             doc.save(file);
-            savedScript = script;
+            app.compounds.save(file);
+            app.cinema.save(file, doc.events());
+            app.path = file;
+            app.source = file.filename().u8string();
+            app.script = Script{};
         } catch (...) {
             std::error_code ec;
             fs::remove(fs::path(file).replace_extension(".land"), ec);
@@ -317,13 +421,111 @@ struct Session {
     Json call(const string &name, const Json &args, const string &code) {
         Json result;
         auto &objects = doc.objects();
-        if (name == "mission_inspect" || name == "editor_status")
+        syncScript();
+#ifdef OPENBHD_ENGINE
+        if (name == "mission_trace" || name == "playtest_capture" || name == "benchmark") {
+            if (args.contains("ssn"))
+                index(args);
+            return previewTool(name, args, game, code, doc, script, view.landBytes(), revision);
+        }
+#endif
+        if (name == "mission_open" || name == "mission_new") {
+            check(!app.dirty());
+            const string next = args.at("code");
+            if (name == "mission_new") {
+                auto title = args.at("title").get<string>();
+                check(title.find_first_not_of(" \r\n\t") != string::npos &&
+                      title.find_first_of("\t\r\n") == string::npos &&
+                      title.find('\0') == string::npos &&
+                      wac::latin(title.c_str(), "\n").size() <= 31);
+            }
+            app.loadCampaign(game, next);
+            if (name == "mission_new")
+                app.blank(args.at("title"));
+            ++revision;
+            syncScript();
+            result = {
+                {"code", app.base}, {"objects", doc.objects().size()}, {"title", doc.title()}};
+        } else if (name == "mission_starts") {
+            app.setStarts(args.at("count"), args.value("spacing", 1.5));
+            result = {{"starts", doc.starts()}, {"coop", doc.coop()}};
+        } else if (name == "marker_place") {
+            editor::Marker marker;
+            const string kind = args.at("kind");
+            if (args.contains("heading"))
+                marker.heading = args.at("heading").get<int>();
+            if (kind == "spawn") {
+                marker.slot = args.at("slot");
+            } else if (kind == "waypoint") {
+                marker.kind = editor::Marker::Waypoint;
+                marker.route = args.at("route");
+                marker.radius = args.value("radius", 4);
+                marker.loop = args.value("loop", false);
+            } else {
+                check(kind == "destination");
+                marker.kind = editor::Marker::Destination;
+                marker.number = args.at("number");
+                auto effect = args.value("effect", string());
+                check(effect.size() <= 62 && effect.find(char(0)) == string::npos &&
+                      effect.find_first_of("\r\n") == string::npos);
+                marker.effect = wac::latin(effect.c_str(), "\n");
+            }
+            auto row = app.insertMarker(marker, args.at("x"), args.at("y"), args.at("z"));
+            result = object(row, true);
+        } else if (name == "library_list") {
+            auto needle = args.value("search", string());
+            auto fold = [](string s) {
+                for (auto &c : s)
+                    if (c >= 'A' && c <= 'Z')
+                        c += 32;
+                return s;
+            };
+            std::set<int> seen;
+            auto &templates = app.librarySource().objects();
+            result = {{"objects", Json::array()}};
+            size_t count = 0, offset = args.value("offset", 0), limit = args.value("limit", 50);
+            for (size_t i = 0; i < templates.size(); ++i) {
+                auto &o = templates[i];
+                if (!seen.insert(o.type).second ||
+                    fold(editor::modelName(o) + " " + o.model + " " + std::to_string(o.type))
+                            .find(fold(needle)) == string::npos)
+                    continue;
+                if (count >= offset && count < offset + limit)
+                    result["objects"].push_back({{"index", i},
+                                                 {"model", editor::modelName(o)},
+                                                 {"alias", o.model},
+                                                 {"type", o.type}});
+                ++count;
+            }
+            result["total"] = count;
+        } else if (name == "object_place") {
+            double x = args.at("x"), y = args.at("y");
+            selected = int(doc.insertFrom(app.librarySource(), args.at("index"), x, y,
+                                          args.value("z", view.ground(x, y))));
+            result = object(selected, true);
+        } else if (name == "terrain_paint") {
+            Paint brush;
+            brush.open(view);
+            brush.mode = Paint::Color;
+            brush.radius = args.at("radius");
+            brush.color = args.at("color");
+            brush.strength = args.value("strength", 1.);
+            result = {{"changed", brush.dab(view, args.at("x"), args.at("y"))}};
+        } else if (name == "area_inspect" || name == "area_update") {
+            int i = args.at("index");
+            if (name == "area_update")
+                doc.replaceArea(i, args.at("record").get<editor::Record>());
+            result = {{"index", i}, {"record", doc.area(i)}};
+        } else if (name == "mission_inspect" || name == "editor_status")
             result = {{"code", code},
                       {"title", doc.title()},
                       {"objects", objects.size()},
                       {"events", doc.events()},
+                      {"areas", doc.areas()},
+                      {"live", app.liveMcp},
+                      {"coop", doc.coop()},
                       {"editable", !workspace.empty()},
-                      {"dirty", doc.dirty() || view.landDirty() || script != savedScript},
+                      {"dirty", app.dirty()},
                       {"scriptRevision", revision},
                       {"selected", selected},
                       {"canUndo", doc.canUndo()},
@@ -336,6 +538,7 @@ struct Session {
             const auto value = args.at("text").get<string>();
             check(value.find('\0') == string::npos);
             script = wac::latin(value.c_str(), script.find("\r\n") == string::npos ? "\n" : "\r\n");
+            app.script.replaceAll(script);
             result = {{"revision", ++revision}, {"bytes", script.size()}};
         } else if (name == "terrain_inspect") {
             result = {{"surface", view.ground(args.at("x"), args.at("y"))}, {"water", view.water}};
@@ -418,7 +621,7 @@ struct Session {
             else
                 doc.redo();
             selected = -1;
-            result = {{"dirty", doc.dirty() || view.landDirty() || script != savedScript},
+            result = {{"dirty", app.dirty()},
                       {"scriptRevision", revision},
                       {"canUndo", doc.canUndo()},
                       {"canRedo", doc.canRedo()}};
@@ -455,8 +658,14 @@ struct Session {
                       {"pitch", view.pitch}, {"distance", view.distance}};
         }
 #if SDL_VERSION_ATLEAST(3, 4, 0)
-        else if (name == "viewport_capture")
-            return capture(view, doc, selected);
+        else if (name == "viewport_capture") {
+            Canvas c{960, 540, std::vector<uint32_t>(960 * 540)};
+            // A shallow scene clone keeps editor picking and viewport dimensions intact.
+            View preview = view;
+            preview.split = false;
+            preview.draw(c, 0, 0, c.w, c.h, doc, selected);
+            return pngFrame(std::move(c));
+        }
 #endif
         return {{"type", "text"},
                 {"text", result.dump(-1, ' ', false, Json::error_handler_t::replace)}};
@@ -502,85 +711,47 @@ bool valid(const Json &schema, const Json &args) {
            args.get<double>() >= schema.at("minimum").get<double>() &&
            args.get<double>() <= schema.at("maximum").get<double>();
 }
+#include "mcp_protocol.inl"
 } // namespace
-int runMcp(const std::filesystem::path &game, const string &code,
-           const std::filesystem::path &workspace) {
+
+int runMcp(const std::filesystem::path &game, const std::string &code,
+           const std::filesystem::path &workspace, bool live) {
 #ifdef _WIN32
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
     try {
-        Session s;
+        Editor editor;
+        editor.liveMcp = live;
+        if (live)
+            editor.loadSettings(false);
+        Session s(editor);
         s.game = fs::canonical(game);
         if (!workspace.empty())
             s.workspace = destination(s.game, workspace);
-        if (!importCampaign(game, code, s.doc, s.view))
-            return 1;
-        s.savedScript = s.script = campaignScript(game, code);
-        for (auto &o : s.doc.objects())
-            if (o.type == 6001) {
-                s.view.focus(o.x, o.y, o.z);
-                break;
-            }
-        auto list = tools(!s.workspace.empty());
-        bool started = false;
+        editor.loadCampaign(game, code);
+        editor.ensureScript();
+        s.script = editor.script.content();
+        Protocol protocol(s);
+        if (live) {
+
+            LivePipe channel(
+                [&](const string &line, const Canvas &frame, bool busy) {
+                    return protocol.exchange(line.c_str(), &frame, busy);
+                },
+                [&] {
+                    editor.liveMcp = false;
+                    editor.notice = "MCP disconnected";
+                    if (!editor.dirty() && !editor.modelDirty() && !editor.audio && !editor.texture)
+                        requestQuit();
+                });
+            return run(editor, "OpenBHD Mission Editor", &channel);
+        }
         char line[65538];
         while (std::cin.getline(line, sizeof line)) {
-            Json reply = {{"jsonrpc", "2.0"}, {"id", nullptr}};
-            auto fail = [&](int n, string msg) {
-                reply["error"] = {{"code", n}, {"message", msg}};
-            };
-            try {
-                auto req = Json::parse(
-                    line,
-                    [](int depth, Json::parse_event_t, Json &) {
-                        if (depth > 32)
-                            throw std::runtime_error("Excess nesting");
-                        return true;
-                    },
-                    false);
-                if (req.is_discarded())
-                    fail(-32700, "Parse error");
-                else if (!req.is_object() || req.value("jsonrpc", Json()) != "2.0" ||
-                         !req["method"].is_string())
-                    fail(-32600, "Invalid request");
-                else if (!req.contains("id"))
-                    continue;
-                else if (!req["id"].is_string() && !req["id"].is_number_integer())
-                    fail(-32600, "Invalid request ID");
-                else {
-                    reply["id"] = req["id"];
-                    string method = req["method"];
-                    if (method == "initialize") {
-                        started = true;
-                        reply["result"] = {
-                            {"protocolVersion", "2025-06-18"},
-                            {"capabilities", {{"tools", Json::object()}}},
-                            {"serverInfo", {{"name", "openbhd-editor"}, {"version", "0.1.0"}}}};
-                    } else if (method == "ping")
-                        reply["result"] = Json::object();
-                    else if (!started)
-                        fail(-32600, "Initialize first");
-                    else if (method == "tools/list")
-                        reply["result"] = {{"tools", list}};
-                    else if (method == "tools/call") {
-                        auto &params = req.at("params");
-                        string name = params.at("name");
-                        auto args = params.value("arguments", Json::object());
-                        auto tool = std::find_if(list.begin(), list.end(),
-                                                 [&](auto &t) { return t["name"] == name; });
-                        if (tool == list.end() || !valid((*tool)["inputSchema"], args))
-                            fail(-32602, "Invalid tool or arguments");
-                        else
-                            reply["result"] = {
-                                {"content", Json::array({s.call(name, args, code)})}};
-                    } else
-                        fail(-32601, "Method not found");
-                }
-            } catch (const std::exception &) {
-                fail(-32602, "Invalid parameters or unavailable preview");
-            }
-            std::cout << reply.dump() << std::endl;
+            auto response = protocol.exchange(line);
+            if (!response.empty())
+                std::cout << response << std::endl;
             if (!std::cout)
                 return 1;
         }

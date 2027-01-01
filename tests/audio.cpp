@@ -45,14 +45,31 @@ int main() {
     e.button.y = y;
     a.event(e);
   };
-  if (!SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "dummy",
-                               SDL_HINT_OVERRIDE) ||
-      !SDL_Init(SDL_INIT_AUDIO) ||
-      std::string(SDL_GetCurrentAudioDriver()) != "dummy")
+  if (!SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "dummy", SDL_HINT_OVERRIDE) ||
+      !SDL_Init(SDL_INIT_AUDIO) || std::string(SDL_GetCurrentAudioDriver()) != "dummy")
     return 1;
   click(28, 55);
   click(142, 55);
-  SDL_Quit();
+  click(670, 53);
+  click(28, 55);
+  SDL_Delay(90);
+  auto key = [&](SDL_Keycode k, bool ctrl = false) {
+    SDL_Event e{};
+    e.type = SDL_EVENT_KEY_DOWN;
+    e.key.key = k;
+    e.key.mod = ctrl ? SDL_KMOD_CTRL : SDL_KMOD_NONE;
+    a.event(e);
+  };
+  key(SDLK_SPACE); // stop even when the looping stream queue is empty
+  click(670, 53);
+  auto enter = [&](int x, int y, const char *value) {
+    click(x, y);
+    SDL_Event e{};
+    e.type = SDL_EVENT_TEXT_INPUT;
+    e.text.text = value;
+    a.event(e);
+    key(SDLK_RETURN);
+  };
   click(450, 560);
   assert(a.dirty());
   click(342, 50);
@@ -74,9 +91,61 @@ int main() {
   click(240, 560);
   a.save();
   auto faded = readFile(dir / "radio-edit-2.wav");
-  assert(faded.size() == 52 && faded.substr(44, 4) == string(4, 0) &&
-         faded[50] != 0);
+  assert(faded.size() == 52 && faded.substr(44, 4) == string(4, 0) && faded[50] != 0);
   assert(readFile(dir / "radio-edit.wav") == reversed);
+  a.open(source);
+  a.draw(canvas, colors[4]);
+  auto mission = dir / "test.bms";
+  std::ofstream(mission) << "sample";
+  a.setMission(mission);
+  enter(90, 480, "0.000125");
+  enter(263, 480, "0.000375");
+  enter(452, 480, "6");
+  click(551, 480);
+  assert(a.dirty());
+  enter(92, 520, "intro_1");
+  click(390, 520);
+  auto edited = readFile(dir / "voices" / "intro_1.wav");
+  assert(!a.dirty() && edited.size() == raw.size() &&
+         edited.substr(44, 4) == raw.substr(44, 4));
+  assert(edited[48] == 6 && edited[50] == 8 && edited[56] == 7);
+  bool blocked = false;
+  try {
+    click(390, 520);
+  } catch (const std::runtime_error &) {
+    blocked = true;
+  }
+  assert(blocked && readFile(dir / "voices" / "intro_1.wav") == edited);
+  enter(92, 520, "NUL");
+  blocked = false;
+  try {
+    click(390, 520);
+  } catch (const std::runtime_error &) {
+    blocked = true;
+  }
+  assert(blocked && !fs::exists(dir / "voices" / "NUL.wav"));
+  key(SDLK_A, true);
+  click(771, 521); // whole WAV downmix
+  assert(a.dirty());
+  click(534, 520); // 24000 Hz
+  click(648, 521);
+  key(SDLK_S, true);
+  auto mono = readFile(dir / "radio-edit-3.wav");
+  assert(mono.size() == 44 + 12 * 2 && mono[22] == 1 && uint8_t(mono[24]) == 192 &&
+         mono[25] == 93);
+  key(SDLK_Z, true);
+  key(SDLK_Z, true);
+  key(SDLK_S, true);
+  assert(readFile(dir / "radio-edit-4.wav") == edited);
+  key(SDLK_Y, true);
+  key(SDLK_Y, true);
+  key(SDLK_S, true);
+  assert(readFile(dir / "radio-edit-5.wav") == mono);
+  for (int x : {350, 669, 775, 565})
+    click(x, 564);
+  a.draw(canvas, colors[0]);
+  assert(readFile(source) == raw);
+  SDL_Quit();
   std::ofstream(source, std::ios::binary) << raw.substr(0, 51);
   try {
     a.open(source);

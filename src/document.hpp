@@ -3,14 +3,33 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace editor {
 using Selection = std::vector<std::size_t>;
 enum class Property {
-    Team, Stance, Group, Route, Waypoint, Radius, Alert, Fov, AttackDistance,
-    Advancement, Attributes, RemoveIfMore, RemoveIfLess
+    Team,
+    Stance,
+    Group,
+    Route,
+    Waypoint,
+    Radius,
+    Alert,
+    Fov,
+    AttackDistance,
+    Advancement,
+    Attributes,
+    RemoveIfMore,
+    RemoveIfLess
+};
+struct Marker {
+    enum Kind { Spawn, Waypoint, Destination } kind = Spawn;
+    int slot = 1, route = 1, radius = 4, number = 1;
+    bool loop = false;
+    std::optional<int> heading;
+    std::string effect;
 };
 struct Object {
     int type, id, partition, heading, team, group, route, waypoint;
@@ -25,6 +44,7 @@ struct EventData {
 };
 
 class Document {
+    friend class Compounds;
     using Bytes = std::vector<unsigned char>;
     struct Snapshot {
         Bytes bytes;
@@ -54,6 +74,17 @@ class Document {
     const Bytes &bytes() const { return state.bytes; }
     const std::vector<Object> &objects() const { return state.objects; }
     std::string title() const;
+    Document blank(const std::string &title) const;
+    Selection starts() const;
+    Selection setStarts(int count, double spacing = 1.5);
+    bool coop() const;
+    std::size_t placeMarker(const Document &library, const Marker &, double x, double y, double z);
+    bool routeLoops(int route) const;
+    std::string destinationEffect(std::size_t index) const;
+    int areas() const;
+    Record area(int index) const;
+    void replaceArea(int index, const Record &row);
+    std::size_t insertFrom(const Document &source, std::size_t index, double x, double y, double z);
     int events() const;
     EventData eventData(int index) const;
     void replaceEventData(int index, const EventData &event);
@@ -67,7 +98,7 @@ class Document {
     void copy(const Selection &);
     void erase(const Selection &);
     void transform(const Selection &, double dx, double dy, double dz, double degrees = 0);
-    Selection duplicate(const Selection &,double dx=2,double dy=0,double dz=0);
+    Selection duplicate(const Selection &, double dx = 2, double dy = 0, double dz = 0);
     Selection pasteGroup(double dx = 2, double dy = 0, double dz = 0);
     void copy(std::size_t);
     void erase(std::size_t);

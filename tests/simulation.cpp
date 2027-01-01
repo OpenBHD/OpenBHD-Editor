@@ -1,0 +1,126 @@
+#include "../src/simulation.hpp"
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+#ifdef OPENBHD_ENGINE
+#include "events.hpp"
+#endif
+
+static void check(bool ok, const char *reason) {
+  if (!ok)
+    throw std::runtime_error(reason);
+}
+template <class F> static void reject(F fn) {
+  try {
+    fn();
+  } catch (const std::runtime_error &) {
+    return;
+  }
+  throw std::runtime_error("Invalid simulation request accepted");
+}
+
+#ifdef OPENBHD_ENGINE
+static void openings(const std::filesystem::path &game) {
+  auto codes = bhd::catalog(game);
+  for (const auto &code : codes) {
+    bool ts = code.substr(0, 2) == "TS";
+    auto archive = game / (ts ? "EXP1.PFF" : "localres.pff");
+    auto stem = (ts ? "tsbhd_" : "spbhd_") + code.substr(2);
+    editor::Document doc;
+    doc.loadBytes(bhd::member(archive, stem + ".bms"));
+    auto script = bhd::member(archive, stem + ".wac");
+    Simulation sim;
+    sim.begin(game, code, doc, std::string(script.begin(), script.end()), {});
+    auto &state = sim.step(20);
+    check(state.tick == 20 && !state.ended && state.health > 0 &&
+              state.events.size() == size_t(doc.events()),
+          "Campaign opening");
+    auto pixels = sim.capture();
+    check(std::any_of(pixels.begin(), pixels.end(),
+                      [&](uint32_t p) { return p != pixels.front(); }),
+          "Blank opening frame");
+    std::cout << code << " fired " << state.fired << ", unsupported "
+              << state.unsupported << '\n';
+  }
+  std::cout << codes.size() << " campaign openings passed at one second\n";
+}
+static void play(const std::filesystem::path &game) {
+  editor::Document doc;
+  doc.loadBytes(bhd::member(game / "localres.pff", "spbhd_01.bms"));
+  const auto raw = bhd::member(game / "localres.pff", "spbhd_01.wac");
+  const std::string wac(raw.begin(), raw.end());
+  Simulation sim;
+  reject([&] { sim.begin(game, "BH01", doc, wac, {}, 2); });
+  reject([&] { sim.begin(game, "BH01", doc, wac, {1, 2, 3}); });
+  sim.begin(game, "BH01", doc, wac, {});
+  check(sim.active() && sim.state().tick == 0 &&
+            sim.state().events.size() == size_t(doc.events()),
+        "Opening snapshot");
+  reject([&] { sim.step(-1); });
+  reject([&] { sim.step(601); });
+  reject([&] { sim.step(1, doc.events()); });
+  reject([&] { sim.watch(65536); });
+  reject([&] { sim.capture(1, 4096); });
+  check(sim.step(20).seconds == 1 && !sim.state().ended, "Simulation clock");
+  auto picture = sim.capture();
+  check(picture.size() == 960 * 540 &&
+            std::all_of(picture.begin(), picture.end(),
+                        [](uint32_t p) { return (p >> 24) == 255; }) &&
+            std::any_of(picture.begin(), picture.end(),
+                        [&](uint32_t p) { return p != picture.front(); }),
+        "Rendered scene");
+  check(sim.state().tick == 20 && !doc.dirty(),
+        "Capture advanced the clock or edited the source");
+  const auto actor = doc.objects().front();
+  check(sim.watch(actor.id).has_value(), "Watch existing SSN");
+  auto blank = doc.blank("Simulation");
+  blank.setStarts(2);
+  editor::EventData show, complete;
+  show.delay = 1048576;
+  show.actions.push_back({0, 35, 0, 1, 1, -1, -1, 0});
+  complete.triggers.push_back({0, 3, 0, 0, -1, -1, -1, 0});
+  complete.actions.push_back({0, 14, 0, 1, -1, -1, -1, 0});
+  blank.replaceEventData(0, show);
+  blank.replaceEventData(1, complete);
+  Simulation probe;
+  probe.begin(game, "BH01", blank, "",
+              {'B', 'H', 'D', 'T', 'E', 'R', 'R', '1', 0, 0, 0, 0}, 2);
+  check(probe.state().events[0].due == .25 &&
+            probe.state().events[1].tests == "0",
+        "Pending event");
+  auto &hit = probe.step(30, 0);
+  check(hit.hit && hit.tick == 5 && hit.visible[0] && hit.completed[0] &&
+            hit.events[1].tests == "1" && hit.events[0].lastFire == 5 &&
+            hit.log.size() == 2 && hit.log.front() == std::make_pair(5, 0),
+        "Event breakpoint or objectives");
+  check(!probe.step(1, 0).hit && probe.state().tick == 6, "Resume breakpoint");
+  check(!bhd::EventRuntime::observer && sim.state().tick == 20,
+        "Probe leaked into another session");
+  probe.stop();
+  check(!probe.active() && sim.step(1).tick == 21,
+        "Independent simulation lifetime");
+}
+#endif
+int main(int argc, char **argv) {
+  Simulation s;
+  check(!s.active(), "Simulation started automatically");
+  reject([&] { s.state(); });
+  reject([&] { s.step(1); });
+  reject([&] { s.watch(1); });
+  reject([&] { s.capture(); });
+  reject([&] { s.begin({}, "BH01", {}, "", {}); });
+#ifdef OPENBHD_ENGINE
+  if (argc != 2 && !(argc == 3 && std::string(argv[2]) == "--all"))
+    return 2;
+  play(argv[1]);
+  if (argc == 3)
+    openings(argv[1]);
+  std::cout << "Engine simulation, breakpoints, objectives, watch and capture "
+               "passed\n";
+#else
+  (void)argc;
+  (void)argv;
+  std::cout << "Standalone simulation guard passed\n";
+#endif
+}

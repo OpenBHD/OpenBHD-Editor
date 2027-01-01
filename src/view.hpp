@@ -17,7 +17,9 @@ struct Land;
 
 class View {
     friend class ModelViewer;
+    friend class Paint;
     friend class AuxiliaryView;
+    friend class Areas;
     std::shared_ptr<SceneData> data;
     std::shared_ptr<Land> land;
     double defaultWater = 0;
@@ -48,6 +50,7 @@ class View {
         return minimap && px >= mapX && px < mapX + mapSize && py >= mapY && py < mapY + mapSize;
     }
     void loadLand(const std::filesystem::path &);
+    std::vector<unsigned char> landBytes() const;
     void saveLand(const std::filesystem::path &);
     bool landDirty() const;
     bool brush(double east, double north, double radius, double delta);
@@ -65,7 +68,9 @@ class View {
         y = north;
         z = height;
     }
+    bool project(double east,double north,double height,int &px,int &py) const;
     int pick(int px, int py) const;
+    uint32_t groundColor(int,int,bool layered=true) const;
     double ground(double east, double north) const;
     std::pair<double, double> point(int px, int py) const;
     void draw(Canvas &, int, int, int, int, const editor::Document &, int selected);

@@ -22,6 +22,12 @@ class TexturePanel {
   int lastX = 0, lastY = 0, screenW = 0, screenH = 0;
   uint32_t brush = 0xffb649;
   std::string status, entry;
+  enum Preview { Base, Normal, Roughness, Lit };
+  Preview preview = Base;
+  int relief = 4, rough = 60, contrast = 50, channel = 0, azimuth = 45;
+  bool wrap = true, flipY = false, invert = false;
+  uint32_t material(int x, int y, Preview mode) const;
+  void exportMaps();
   void decode();
   size_t address(int x, int y) const;
   uint32_t read(int x, int y) const;

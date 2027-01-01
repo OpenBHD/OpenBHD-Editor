@@ -16,7 +16,7 @@ Bytes readFile(const fs::path &file) {
 
 int main(int argc, char **argv) {
   assert(argc == 2);
-  fs::path dir = argv[1];
+  fs::path root = argv[1];
   TexturePanel t;
   Canvas c{961, 641, std::vector<uint32_t>(961 * 641)};
   auto click = [&](int x, int y, int btn = SDL_BUTTON_LEFT) {
@@ -37,6 +37,8 @@ int main(int argc, char **argv) {
     t.event(e);
   };
   for (bool bmp : {false, true}) {
+    auto dir = root / (bmp ? "bmp" : "tga");
+    fs::create_directory(dir);
     string ext = bmp ? ".bmp" : ".tga";
     auto path = dir / ("test" + ext);
     size_t base = bmp ? 54 : 18, stride = bmp ? 24 : 28;
@@ -102,6 +104,77 @@ int main(int argc, char **argv) {
       b[at + 3] = 255;
       assert(readFile(dir / ("test-edit3" + ext)) == b);
     }
+    // Derive maps from a pending paint stroke. Keep the source orientation
+    // and the previous export intact across repeated material exports.
+    click(110, 125); // white
+    click(485, 222);
+    assert(t.dirty());
+    auto first = dir / "test-pbr2";
+    fs::create_directory(dir / "test-pbr1");
+    writeFile(dir / "test-pbr1" / "normal.tga", {1, 2, 3});
+    click(680, 15);
+    t.draw(c, colors[4]);
+    auto pixel = [&](int x, int y) {
+      return c.pixels[size_t(222 + 32 * y) * c.w + 485 + 32 * x];
+    };
+    assert(pixel(3, 3) == 0x8080ff);
+    assert((pixel(1, 0) >> 16) > 128);
+    assert(((pixel(0, 1) >> 8) & 255) < 128);
+    click(42, 482);
+    assert(t.dirty());
+    auto normal = readFile(first / "normal.tga");
+    auto rough = readFile(first / "roughness.tga");
+    assert(normal.size() == 18 + 7 * 7 * 3 && rough.size() == normal.size());
+    assert(normal[2] == 2 && normal[12] == 7 && normal[14] == 7 &&
+           normal[16] == 24 && normal[17] == 32);
+    assert(normal[23] > 128 && normal[40] < 128);
+    assert(rough[18] < rough[21] && rough[18] == rough[19] &&
+           rough[19] == rough[20]);
+    click(38, 192);
+    key(SDLK_S);
+    auto second = dir / "test-pbr3";
+    auto flipped = readFile(second / "normal.tga");
+    assert(flipped[40] > 128 && flipped[23] == normal[23]);
+    assert(readFile(first / "normal.tga") == normal);
+    assert((readFile(dir / "test-pbr1" / "normal.tga") == Bytes{1, 2, 3}));
+    click(803, 16);
+    t.draw(c, colors[0]);
+    assert(pixel(0, 0) == rough[18] * 0x010101u);
+    click(25, 124);
+    t.draw(c, colors[0]);
+    assert(pixel(0, 0) > pixel(1, 0));
+    click(34, 156);
+    for (int i = 0; i < (bmp ? 4 : 5); i++) {
+      click(60, 93);
+      t.draw(c, colors[0]);
+    }
+    click(865, 17);
+    for (int y : {260, 319, 379, 441}) {
+      click(169, y);
+      t.draw(c, colors[0]);
+      click(24, y);
+    }
+    e.type = SDL_EVENT_MOUSE_WHEEL;
+    e.wheel.mouse_x = 485;
+    e.wheel.mouse_y = 222;
+    e.wheel.y = 1;
+    t.event(e);
+    t.draw(c, colors[0]);
+    e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    e.button.button = SDL_BUTTON_MIDDLE;
+    e.button.x = 500;
+    e.button.y = 300;
+    t.event(e);
+    e.type = SDL_EVENT_MOUSE_MOTION;
+    e.motion.xrel = 40;
+    e.motion.yrel = -25;
+    t.event(e);
+    e.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    t.event(e);
+    click(38, 519);
+    click(574, 17);
+    key(SDLK_Z);
+    assert(!t.dirty());
     b.resize(base);
     writeFile(dir / "bad", b);
     bool rejected = false;
@@ -112,6 +185,6 @@ int main(int argc, char **argv) {
     }
     assert(rejected);
   }
-  std::cout << "Texture brush, orientation, padding, alpha, copy and history "
+  std::cout << "Texture brush, orientation, alpha, undo and material exports "
                "passed\n";
 }

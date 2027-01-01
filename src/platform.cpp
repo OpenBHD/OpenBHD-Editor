@@ -10,7 +10,19 @@
 #include <stdexcept>
 
 namespace {
-enum class Action { None, Open, Campaign, SaveAs, Quit, Drop, Audio, Texture };
+enum class Action {
+  None,
+  Open,
+  Campaign,
+  SaveAs,
+  Quit,
+  Drop,
+  Audio,
+  Texture,
+  ImportObj,
+  ExportObj,
+  CloseModel
+};
 SDL_Window *window = nullptr;
 SDL_Window *aux = nullptr;
 std::unique_ptr<AuxiliaryPane> pane;
@@ -39,17 +51,20 @@ void dialog(Action a) {
   pending = a;
   static const SDL_DialogFileFilter wave = {"Wave audio", "wav"},
                                     image = {"Textures", "bmp;tga"};
-  if (a == Action::Texture || a == Action::Audio)
+  static const SDL_DialogFileFilter obj = {"Wavefront OBJ", "obj"};
+  if (a == Action::ImportObj)
+    SDL_ShowOpenFileDialog(selected, nullptr, window, &obj, 1, nullptr, false);
+  else if (a == Action::ExportObj)
+    SDL_ShowSaveFileDialog(selected, nullptr, window, &obj, 1, nullptr);
+  else if (a == Action::Texture || a == Action::Audio)
     SDL_ShowOpenFileDialog(selected, nullptr, window,
-                           a == Action::Audio ? &wave : &image, 1, nullptr,
-                           false);
+                           a == Action::Audio ? &wave : &image, 1, nullptr, false);
   else if (a == Action::Campaign)
     SDL_ShowOpenFolderDialog(selected, nullptr, window, nullptr, false);
   else if (a == Action::SaveAs)
     SDL_ShowSaveFileDialog(selected, nullptr, window, filters, 2, nullptr);
   else
-    SDL_ShowOpenFileDialog(selected, nullptr, window, filters, 2, nullptr,
-                           false);
+    SDL_ShowOpenFileDialog(selected, nullptr, window, filters, 2, nullptr, false);
 }
 App *editor = nullptr;
 void proceed(Action action) {
@@ -70,6 +85,21 @@ void proceed(Action action) {
 }
 void guard(Action action) {
   if (pending != Action::None)
+    return;
+  if (editor->modelDirty()) {
+    int choice = unsaved("Export your model edits to an OBJ file before closing?");
+    if (!choice)
+      return;
+    if (choice == 2) {
+      resume = action;
+      dialog(Action::ExportObj);
+      return;
+    }
+  }
+  if (action == Action::ImportObj)
+    return dialog(action);
+  editor->closeModel();
+  if (action == Action::CloseModel)
     return;
   if (!editor->closeMedia())
     return;
@@ -132,15 +162,19 @@ void dispatch(SDL_Event &e) {
   }
   painting |= repaint;
   if (e.type == resultEvent) {
-    std::unique_ptr<char, decltype(&SDL_free)> path(
-        static_cast<char *>(e.user.data1), SDL_free);
+    std::unique_ptr<char, decltype(&SDL_free)> path(static_cast<char *>(e.user.data1),
+                                                    SDL_free);
     auto operation = pending, after = resume;
     pending = resume = Action::None;
     if (e.user.code)
       showError("File dialog unavailable. Check your desktop portal.");
     if (!path)
       return;
-    if (operation == Action::Audio || operation == Action::Texture)
+    if (operation == Action::ExportObj || operation == Action::ImportObj) {
+      editor->modelFile(path.get(), operation == Action::ExportObj);
+      if (after != Action::None)
+        guard(after);
+    } else if (operation == Action::Audio || operation == Action::Texture)
       editor->mediaOpened(path.get(), operation == Action::Audio);
     else if (operation == Action::Campaign)
       editor->campaignFolder(path.get());
@@ -158,8 +192,7 @@ void dispatch(SDL_Event &e) {
       editor->event(e);
   }
 }
-template <class Client>
-void draw(SDL_Window *window, Canvas &c, Client &client) {
+template <class Client> void draw(SDL_Window *window, Canvas &c, Client &client) {
   if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED)
     return;
   SDL_Surface *surface = SDL_GetWindowSurface(window);
@@ -181,17 +214,16 @@ void draw(SDL_Window *window, Canvas &c, Client &client) {
     return;
   }
   check(SDL_LockSurface(surface));
-  bool ok = SDL_ConvertPixels(c.w, c.h, SDL_PIXELFORMAT_XRGB8888,
-                              c.pixels.data(), 4 * c.w, surface->format,
-                              surface->pixels, surface->pitch);
+  bool ok =
+      SDL_ConvertPixels(c.w, c.h, SDL_PIXELFORMAT_XRGB8888, c.pixels.data(), 4 * c.w,
+                        surface->format, surface->pixels, surface->pitch);
   SDL_UnlockSurface(surface);
   check(ok);
   check(SDL_UpdateWindowSurface(window));
 }
 } // namespace
 bool auxiliaryOpen() { return aux != nullptr; }
-void openAuxiliary(const std::string &title,
-                   std::unique_ptr<AuxiliaryPane> next) {
+void openAuxiliary(const std::string &title, std::unique_ptr<AuxiliaryPane> next) {
   if (!window || !next)
     throw std::runtime_error("Editor window unavailable");
   if (!aux) {
@@ -221,17 +253,21 @@ int unsaved(const char *message) {
       {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
       {0, 1, "Discard"},
       {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 2, "Save"}};
-  SDL_MessageBoxData info{SDL_MESSAGEBOX_WARNING,
-                          window,
-                          "OpenBHD Editor",
-                          message,
-                          3,
-                          buttons,
-                          nullptr};
+  SDL_MessageBoxData info{
+      SDL_MESSAGEBOX_WARNING, window, "OpenBHD Editor", message, 3, buttons, nullptr};
   int choice = 0;
   if (!SDL_ShowMessageBox(&info, &choice) || choice < 1)
     return 0;
   return choice;
+}
+void requestCloseModel() { guard(Action::CloseModel); }
+void requestModel(bool exporting) {
+  if (pending != Action::None)
+    return;
+  if (exporting)
+    dialog(Action::ExportObj);
+  else
+    guard(Action::ImportObj);
 }
 void requestMedia(bool audio) {
   if (pending == Action::None)
@@ -250,11 +286,10 @@ void setTitle(const std::string &s) {
 }
 void showError(const std::string &s) {
   std::fprintf(stderr, "%s\n", s.c_str());
-  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenBHD Editor", s.c_str(),
-                           window);
+  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenBHD Editor", s.c_str(), window);
 }
 void redraw() { painting = true; }
-int run(App &app, const std::string &title) {
+int run(App &app, const std::string &title, EventPump *pump) {
   int exitCode = 0;
   try {
     SDL_SetAppMetadata("OpenBHD Editor", "0.1", "org.openbhd.Editor");
@@ -268,7 +303,23 @@ int run(App &app, const std::string &title) {
     Canvas frame;
     SDL_StartTextInput(window);
     running = painting = true;
+    if (pump)
+      pump->start();
+    Uint64 nextFrame = 0;
     while (running) {
+      const bool playing = app.animating() && pending == Action::None &&
+                           !(SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED);
+      if (playing) {
+        auto now = SDL_GetTicks();
+        if (!nextFrame)
+          nextFrame = now + 50;
+        if (now >= nextFrame) {
+          app.advance();
+          painting = true;
+          nextFrame = now + 50;
+        }
+      } else
+        nextFrame = 0;
       if (painting) {
         painting = false;
         draw(window, frame, app);
@@ -286,10 +337,19 @@ int run(App &app, const std::string &title) {
         }
       }
       SDL_Event e{};
-      check(SDL_WaitEvent(&e));
+      if (playing) {
+        auto now = SDL_GetTicks();
+        if (!SDL_WaitEventTimeout(&e, now < nextFrame ? int(nextFrame - now) : 0))
+          continue;
+      } else
+        check(SDL_WaitEvent(&e));
       int budget = 128;
       do {
         try {
+          if (pump && pump->handle(e, frame, pending != Action::None)) {
+            painting = true;
+            break;
+          }
           dispatch(e);
         } catch (const std::exception &ex) {
           showError(ex.what());
@@ -301,7 +361,10 @@ int run(App &app, const std::string &title) {
     showError(ex.what());
     exitCode = 1;
   }
+  if (pump)
+    pump->stop();
   closeAuxiliary();
+  app.finish();
   app.shutdown();
   if (window)
     SDL_DestroyWindow(window);

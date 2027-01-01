@@ -3,6 +3,17 @@
 #include "campaign.hpp"
 #include "interface.hpp"
 #include "renderer.hpp"
+void Editor::modelFile(const string &path, bool exporting) {
+  auto file = fs::u8path(path);
+  if (exporting) {
+    if (file.extension().empty())
+      file += ".obj";
+    model.exportObj(file);
+  } else {
+    model.importObj(file);
+    modeling = true;
+  }
+}
 void Editor::focus() {
   if (selected()) {
     auto &o = object();
@@ -14,13 +25,23 @@ void Editor::title() {
 }
 void Editor::reset() {
   closeAuxiliary();
-  if (!game.empty() && !prefs.empty() && hasScene && !base.empty()) {
+  ++generation;
+  areaPanel = creating = false;
+  areas = Areas{};
+  markerDialog = markerPlacing = false;
+  paint = Paint{};
+  sceneTools = SceneTools{};
+  if (!liveMcp && game != rememberedGame && !game.empty() && !prefs.empty() &&
+      hasScene && !base.empty()) {
     try {
       writeAtomic(prefs.parent_path() / "campaign-root.txt", game.u8string());
-    } catch (const std::exception
-                 &) { /* A read-only profile can still open a campaign. */
+      rememberedGame = game;
+    } catch (
+        const std::exception &) { /* A read-only profile can still open a campaign. */
     }
   }
+  versions.close();
+  debugger.close();
   profile = Profile{};
   events = Events{};
   eventPanel = findPanel = false;
@@ -50,6 +71,7 @@ void Editor::reset() {
 void Editor::opened(const string &s) {
   auto file = fs::u8path(s);
   editor::Document next;
+  std::unique_ptr<editor::Document> assets;
   next.load(file);
   View scene;
   auto cache = file;
@@ -71,10 +93,19 @@ void Editor::opened(const string &s) {
         throw std::runtime_error("Invalid campaign base record");
       if (!found && !game.empty())
         found = importCampaign(game, code, original, scene);
+      if (!original.bytes().empty())
+        assets = std::make_unique<editor::Document>(std::move(original));
     }
   }
   scene.loadLand(file);
+  editor::Compounds assetsOnDisk;
+  assetsOnDisk.load(file);
+  Cinema film;
+  film.load(file, next.events());
+  cinema = std::move(film);
+  compounds = std::move(assetsOnDisk);
   doc = std::move(next);
+  templates = std::move(assets);
   view = std::move(scene);
   path = file;
   source = path.filename().u8string();
@@ -89,13 +120,16 @@ bool Editor::savedAs(const string &s) {
   auto file = fs::u8path(s);
   if (!file.has_extension())
     file += ".bms";
+  if (file != path && fs::exists(fs::path(file).replace_extension(".cine")))
+    throw std::runtime_error("Cinematic file already exists. Choose a new name.");
+  if (file != path && fs::exists(fs::path(file).replace_extension(".compounds")))
+    throw std::runtime_error("Compound library already exists. Choose a new name.");
   if (file != path && fs::exists(fs::path(file).replace_extension(".land")))
-    throw std::runtime_error(
-        "A terrain file already exists. Choose another name.");
-  if (script.dirty() && file != path)
+    throw std::runtime_error("A terrain file already exists. Choose another name.");
+  if (script.dirty() && !path.empty() && file != path)
     throw std::runtime_error(
         "Save script changes before changing the mission filename");
-  if (script.dirty())
+  if (script.dirty() && !path.empty())
     script.save();
   if (!base.empty() && path != file) {
     auto wac = file;
@@ -107,7 +141,7 @@ bool Editor::savedAs(const string &s) {
           "A script or base record already exists. Use a new mission name.");
     string content;
     if (path.empty())
-      content = campaignScript(game, base);
+      content = script.loaded() ? script.content() : campaignScript(game, base);
     else {
       auto from = path;
       from.replace_extension(".wac");
@@ -135,27 +169,32 @@ bool Editor::savedAs(const string &s) {
       fs::remove(meta, error);
       throw;
     }
-  } else
+  } else if (path != file || doc.dirty() || !fs::exists(file))
     doc.save(file);
   script = Script{};
   scripting = false;
   path = file;
   source = file.filename().u8string();
   view.saveLand(file);
+  compounds.save(file);
+  cinema.save(file, doc.events());
   notice = "Saved " + source;
   title();
   return true;
 }
 bool Editor::save() {
+  if (areaPanel && !areas.commitPending())
+    return false;
   if (eventPanel && !events.commitPending())
     return false;
   if (!loaded())
     return false;
   if (field >= 0)
     applyField();
-  if (script.dirty())
+  if (script.dirty() && !path.empty())
     script.save();
-  if (!doc.dirty() && !view.landDirty() && !path.empty())
+  if (!cinema.dirty() && !compounds.dirty() && !doc.dirty() && !view.landDirty() &&
+      !path.empty())
     return true;
   if (path.empty()) {
     requestSaveAs();
@@ -175,8 +214,8 @@ void Editor::applyField() {
     if (field >= 4)
       editProperty(v);
     else
-      doc.edit(sel, field == 0 ? v : o.x, field == 1 ? v : o.y,
-               field == 2 ? v : o.z, field == 3 ? v : o.heading);
+      doc.edit(sel, field == 0 ? v : o.x, field == 1 ? v : o.y, field == 2 ? v : o.z,
+               field == 3 ? v : o.heading);
   }
   field = -1;
   entry.clear();
@@ -191,9 +230,11 @@ void Editor::action(string s) {
   }
   menu = -1;
   int i = 0;
-  for (string name : {"Graphite", "Maritime", "Woodland", "Limestone",
-                      "Classic light", "Classic dark"}) {
+  for (string name : {"Graphite", "Maritime", "Woodland", "Limestone", "Classic light",
+                      "Classic dark"}) {
     if (s == name) {
+      if (theme == i)
+        return;
       theme = i;
       savedPalette = colors[theme];
       if (!prefs.empty()) {
@@ -218,24 +259,28 @@ void Editor::action(string s) {
     filterCommands();
     return;
   }
+  if (s == "Import OBJ")
+    return requestModel(false);
   if (s == "Sound editor" || s == "Texture editor")
     return requestMedia(s == "Sound editor");
   if (s == "Campaign")
     return requestCampaign();
   if (s.rfind("load:", 0) == 0) {
-    editor::Document next;
-    View world;
-    auto code = s.substr(5);
-    if (importCampaign(pendingGame, code, next, world)) {
-      doc = std::move(next);
-      view = std::move(world);
-      hasScene = true;
-      game = pendingGame;
-      source = base = code;
-      path.clear();
-      reset();
-      title();
+    loadCampaign(pendingGame, s.substr(5));
+    title();
+    return;
+  }
+  if (s == "New") {
+    if (!templates) {
+      notice = "Open a campaign map to choose the terrain first.";
+      return;
     }
+    if (dirty()) {
+      notice = "Save your current mission before starting a new one.";
+      return;
+    }
+    newTitle.clear();
+    creating = true;
     return;
   }
   if (s == "Open")
@@ -264,6 +309,35 @@ void Editor::action(string s) {
     return openSceneWindow(*this, s == "Pop out map");
   if (s == "Close second window")
     return closeAuxiliary();
+  if (s == "Place marker")
+    return openMarker();
+  if (s == "Scene tools") {
+    paint = Paint{};
+    sceneTools.open(*this);
+    return;
+  }
+  if (s == "Cinematics")
+    return cinema.open(view, doc.events(), path);
+  if (s == "Local history") {
+    versions.open(prefs, path, dirty());
+    return;
+  }
+  if (s == "Mission debugger") {
+    if (game.empty() || base.empty())
+      throw std::runtime_error("Open a campaign map or campaign copy first");
+    debugger.open(*this);
+    return;
+  }
+  if (s == "Areas") {
+    areas.open(doc, view);
+    areaPanel = true;
+    return;
+  }
+  if (s == "Solo start")
+    return setStarts(1);
+  for (int n = 2; n <= 4; ++n)
+    if (s == to_string(n) + " player starts")
+      return setStarts(n);
   if (s == "Events") {
     events.open(doc);
     eventPanel = true;
@@ -288,15 +362,7 @@ void Editor::action(string s) {
   if (s == "Save as")
     return requestSaveAs();
   if (s == "Script") {
-    if (path.empty()) {
-      notice = "Save a BMS copy first, then open the script.";
-      return;
-    }
-    if (!script.dirty()) {
-      auto wac = path;
-      wac.replace_extension(".wac");
-      script.open(wac);
-    }
+    ensureScript();
     scripting = true;
     script.theme = theme;
     return;
@@ -337,6 +403,16 @@ void Editor::action(string s) {
     placing = -1;
     if (s != "Objects")
       return;
+  }
+  if (s == "Terrain brush") {
+    if (hasScene) {
+      sceneTools.close();
+      paint.open(view);
+      brushMode = 0;
+      placing = -1;
+    } else
+      notice = "Open a campaign map to paint terrain";
+    return;
   }
   if (s == "Raise" || s == "Lower") {
     if (!hasScene)
@@ -399,9 +475,9 @@ void Editor::action(string s) {
   if (s == "Redo" && doc.canRedo())
     doc.redo();
   if ((s == "Paste" || s == "Paste at view center") && doc.canPaste()) {
-    group = s == "Paste" ? doc.pasteGroup()
-                         : doc.pasteGroup(snapped(view.x) - copyX,
-                                          snapped(view.y) - copyY);
+    group = s == "Paste"
+                ? doc.pasteGroup()
+                : doc.pasteGroup(snapped(view.x) - copyX, snapped(view.y) - copyY);
     sel = int(group.front());
     focus();
   }
@@ -439,6 +515,36 @@ void Editor::action(string s) {
   title();
 }
 void Editor::event(const SDL_Event &e) {
+  if (cinema.visible()) {
+    if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_S &&
+        e.key.mod & SDL_KMOD_CTRL)
+      save();
+    else
+      cinema.event(e, view);
+    title();
+    return;
+  }
+  if (versions.visible())
+    return versions.event(e);
+  if (debugger.visible())
+    return debugger.event(e);
+  if (markerDialog)
+    return markerInput(e);
+  if (creating)
+    return newEvent(e);
+  if (areaPanel) {
+    if (areas.event(e)) {
+      if (areas.dirty()) {
+        int choice = unsaved("Apply changes to the area before closing?");
+        if (!choice || (choice == 2 && !areas.commitPending()))
+          return;
+      }
+      areaPanel = false;
+      areas = Areas{};
+    }
+    title();
+    return;
+  }
   if (bindings.visible())
     return bindings.event(e);
   if (audio || texture) {
@@ -451,11 +557,16 @@ void Editor::event(const SDL_Event &e) {
     return;
   }
   if (modeling) {
-    if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
-      modeling = false;
-      model = ModelViewer{};
-    } else
-      model.event(e);
+    switch (model.event(e)) {
+    case ModelViewer::Request::Open:
+      return requestModel(false);
+    case ModelViewer::Request::Save:
+      return requestModel(true);
+    case ModelViewer::Request::Close:
+      return requestCloseModel();
+    case ModelViewer::Request::None:
+      break;
+    }
     return;
   }
   if (findPanel) {
@@ -469,8 +580,7 @@ void Editor::event(const SDL_Event &e) {
   if (eventPanel) {
     if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
       if (events.dirty()) {
-        const int choice =
-            unsaved("Apply changes to this event before closing?");
+        const int choice = unsaved("Apply changes to this event before closing?");
         if (!choice || (choice == 2 && !events.commitPending()))
           return;
       }
@@ -481,9 +591,16 @@ void Editor::event(const SDL_Event &e) {
     return;
   }
   if (appearance.visible()) {
-    if (appearance.event(e, theme, savedPalette) && !appearance.visible() &&
-        !prefs.empty())
+    int previous = theme;
+    if (appearance.event(e, theme, savedPalette) && theme != previous &&
+        !appearance.visible() && !prefs.empty())
       std::ofstream(prefs) << theme;
+    return;
+  }
+  if (scripting && e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_S &&
+      (e.key.mod & SDL_KMOD_CTRL)) {
+    save();
+    title();
     return;
   }
   if (scripting) {
@@ -507,6 +624,33 @@ void Editor::event(const SDL_Event &e) {
           return;
         }
     }
+    return;
+  }
+  if (markerPlacing) {
+    if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
+      markerPlacing = false;
+      notice.clear();
+      return;
+    }
+    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
+      int x = int(e.button.x), y = int(e.button.y);
+      markerPlacing = false;
+      notice.clear();
+      if (x >= side && y >= bar && y < height - 27 && !view.inMap(x, y)) {
+        auto point = view.point(x, y);
+        double east = snapped(point.first), north = snapped(point.second);
+        auto row = insertMarker(marker, east, north, view.ground(east, north));
+        notice = "Placed marker   SSN " + to_string(doc.objects()[row].id);
+        view.markers = view.show[2] = true;
+        return;
+      }
+    }
+  }
+  if (menu < 0 && sceneTools.event(e, *this))
+    return;
+  if (menu < 0 && paint.event(e, view, side, bar, width, height, notice)) {
+    redraw();
+    title();
     return;
   }
   if (menu < 0 && learn.event(e, *this))
@@ -599,8 +743,7 @@ void Editor::event(const SDL_Event &e) {
       return;
     }
     if (brushMode && (key == SDLK_LEFTBRACKET || key == SDLK_RIGHTBRACKET)) {
-      radius =
-          std::clamp(radius + (key == SDLK_LEFTBRACKET ? -1. : 1.), 1., 32.);
+      radius = std::clamp(radius + (key == SDLK_LEFTBRACKET ? -1. : 1.), 1., 32.);
       notice = "Brush radius " + to_string(int(radius)) + " m";
       return;
     }
@@ -612,8 +755,7 @@ void Editor::event(const SDL_Event &e) {
       scroll = std::clamp(scroll - int(e.wheel.y * 4), 0,
                           std::max(0, int(doc.objects().size()) - 1));
     else
-      view.distance =
-          std::clamp(view.distance * std::pow(0.85, e.wheel.y), 3., 500.);
+      view.distance = std::clamp(view.distance * std::pow(0.85, e.wheel.y), 3., 500.);
   }
   if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
     applyField();
@@ -622,8 +764,7 @@ void Editor::event(const SDL_Event &e) {
     my = downY = int(e.button.y);
     SDL_Point pt{mx, my};
     if (e.button.button == SDL_BUTTON_LEFT) {
-      if (menu < 0 && view.split && mx >= side && my >= bar &&
-          my < height - 27 &&
+      if (menu < 0 && view.split && mx >= side && my >= bar && my < height - 27 &&
           std::abs((view.horizontal ? my : mx) - view.divider() - 1) <= 4) {
         if (e.button.clicks > 1)
           view.splitRatio = .5;
@@ -631,8 +772,7 @@ void Editor::event(const SDL_Event &e) {
           splitting = true;
         return;
       }
-      if (menu < 0 && mx >= side - 7 && mx < side && my >= bar &&
-          my < height - 27) {
+      if (menu < 0 && mx >= side - 7 && mx < side && my >= bar && my < height - 27) {
         if (e.button.clicks > 1) {
           view.splitRatio = .5;
           view.horizontal = false;
@@ -670,15 +810,14 @@ void Editor::event(const SDL_Event &e) {
         title();
         return;
       }
-      if (placing >= 0 && size_t(placing) < doc.objects().size()) {
-        auto o = doc.objects()[placing];
+      if (placing >= 0 && size_t(placing) < librarySource().objects().size()) {
+
         double x = point.first, y = point.second;
         if (snap) {
           x = snapped(x);
           y = snapped(y);
         }
-        group = doc.duplicate(std::vector<size_t>{size_t(placing)}, x - o.x,
-                              y - o.y, view.ground(x, y) - o.z);
+        group = {doc.insertFrom(librarySource(), placing, x, y, view.ground(x, y))};
         sel = int(group.front());
         placing = -1;
         list = false;
@@ -695,8 +834,7 @@ void Editor::event(const SDL_Event &e) {
           select(hit, true);
           return;
         }
-        if (!mode ||
-            std::find(group.begin(), group.end(), size_t(hit)) == group.end())
+        if (!mode || std::find(group.begin(), group.end(), size_t(hit)) == group.end())
           select(hit, false);
         else
           sel = hit;
@@ -722,8 +860,8 @@ void Editor::event(const SDL_Event &e) {
     my = int(e.motion.y);
     if (rotate) {
       view.yaw += e.motion.xrel * .35 * bindings.look();
-      view.pitch = std::clamp(view.pitch + e.motion.yrel * .3 * bindings.look(),
-                              4., 85.);
+      view.pitch =
+          std::clamp(view.pitch + e.motion.yrel * .3 * bindings.look(), 4., 85.);
     }
     if (pan) {
       auto a = view.point(downX, downY), b = view.point(mx, my);
@@ -745,8 +883,7 @@ void Editor::event(const SDL_Event &e) {
     drag = false;
     mx = int(e.button.x);
     my = int(e.button.y);
-    if (mx < side || my < bar || mx >= width || my >= height - 27 ||
-        !selected())
+    if (mx < side || my < bar || mx >= width || my >= height - 27 || !selected())
       return;
     auto q = view.point(mx, my);
     if (mode == 1) {

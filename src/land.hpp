@@ -1,6 +1,7 @@
 #pragma once
 #include "atomic.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <unordered_map>
@@ -20,11 +21,57 @@ struct Land {
     };
     struct Stroke {
         std::vector<Change> changes;
+        Bytes beforeTiles, afterTiles;
+        bool texture = false;
         int beforeWater = -1, afterWater = -1;
         uint64_t from = 0, to = 0;
     };
     std::unordered_map<uint32_t, Cell> cells;
     Bytes tiles;
+    std::unordered_map<uint32_t, size_t> tracked;
+    size_t slot(int layer) const {
+        size_t offset = 0;
+        for (int k = 0; k < layer && !tiles.empty(); k++)
+            offset += 4 + (tiles[offset] ? tileSize : 0);
+        return offset;
+    }
+    int repeat(int layer) const { return tiles.empty() ? 0 : tiles[slot(layer)]; }
+    uint32_t pigment(int i, int j, uint32_t base, const Cell &cell) const {
+        if (cell.color >= 0)
+            base = cell.color;
+        auto opacity = cell.layers;
+        if (!opacity)
+            return base;
+        auto mix = [](uint32_t a, uint32_t b, unsigned t) {
+            auto channel = [&](unsigned shift) {
+                return ((((a >> shift) & 255) * (256 - t) + ((b >> shift) & 255) * t) >> 8)
+                       << shift;
+            };
+            return channel(16) | channel(8) | channel(0);
+        };
+        size_t offset = 0;
+        for (int k = 0; k < 3 && opacity; k++, opacity >>= 8) {
+            int meters = tiles[offset];
+            offset += 4;
+            if (!meters)
+                continue;
+            if (opacity & 255) {
+                double u = i * 128. / meters - .5, v = -j * 128. / meters - .5;
+                int x = int(std::floor(u)), y = int(std::floor(v));
+                auto pixel = [&](int a, int b) {
+                    size_t n = offset + 3 * ((a & 127) + 128 * (b & 127));
+                    return uint32_t(tiles[n] << 16 | tiles[n + 1] << 8 | tiles[n + 2]);
+                };
+                auto row = [&](int a) {
+                    return mix(pixel(x, a), pixel(x + 1, a), unsigned((u - x) * 256));
+                };
+                base = mix(base, mix(row(y), row(y + 1), unsigned((v - y) * 256)),
+                           (opacity & 255) * 256 / 255);
+            }
+            offset += tileSize;
+        }
+        return base;
+    }
     int sea = -1;
     std::vector<Stroke> history;
     size_t cursor = 0;
@@ -43,16 +90,19 @@ struct Land {
     }
     void replay(const Stroke &s, bool forward) {
         for (auto &c : s.changes) {
-            if (!forward && !c.existed)
+            if ((!forward && !c.existed) ||
+                (forward && c.after.color < 0 && c.after.height < 0 && !c.after.layers))
                 cells.erase(c.key);
             else
                 cells[c.key] = forward ? c.after : c.before;
         }
+        if (s.texture)
+            tiles = forward ? s.afterTiles : s.beforeTiles;
         sea = forward ? s.afterWater : s.beforeWater;
         revision = forward ? s.to : s.from;
     }
-    bool apply(Stroke s) {
-        if (s.changes.empty() && s.beforeWater == s.afterWater)
+    bool apply(Stroke s, uint64_t *drag = nullptr) {
+        if (s.changes.empty() && s.beforeWater == s.afterWater && !s.texture)
             return false;
         auto added =
             std::count_if(s.changes.begin(), s.changes.end(), [](auto &c) { return !c.existed; });
@@ -60,11 +110,40 @@ struct Land {
             throw std::runtime_error("Terrain edit limit exceeded");
         s.from = revision;
         s.to = ++serial;
+        if (drag && *drag && *drag == revision && cursor == history.size() && cursor &&
+            saved != revision) {
+            auto &prior = history.back();
+            for (const auto &c : s.changes) {
+                auto loc = tracked.emplace(c.key, prior.changes.size());
+                if (loc.second)
+                    prior.changes.push_back(c);
+                else
+                    prior.changes[loc.first->second].after = c.after;
+            }
+            prior.to = s.to;
+            *drag = s.to;
+            replay(s, true);
+            return true;
+        }
+        tracked.clear();
+        if (drag) {
+            *drag = s.to;
+            for (size_t k = 0; k < s.changes.size(); k++)
+                tracked[s.changes[k].key] = k;
+        }
         history.resize(cursor);
         history.push_back(std::move(s));
         replay(history.back(), true);
-        if (history.size() > 48)
+        size_t bytes = 0;
+        for (auto &item : history)
+            bytes += item.changes.capacity() * sizeof(Change) + item.beforeTiles.size() +
+                     item.afterTiles.size();
+        while (history.size() > 1 && (history.size() > 48 || bytes > 32 * 1024 * 1024)) {
+            const auto &first = history.front();
+            bytes -= first.changes.capacity() * sizeof(Change) + first.beforeTiles.size() +
+                     first.afterTiles.size();
             history.erase(history.begin());
+        }
         cursor = history.size();
         return true;
     }
@@ -118,13 +197,8 @@ struct Land {
         }
         source = file;
     }
-    void write(const std::filesystem::path &file) {
-        if (source != file && std::filesystem::exists(std::filesystem::symlink_status(file)))
-            throw std::runtime_error("A terrain file already exists. Choose another mission name.");
-        if (source == file && saved == revision)
-            return;
-        if (source.empty() && revision == 0)
-            return;
+    Bytes bytes() const {
+        if(source.empty()&&revision==0)return {};
         Bytes b{'B', 'H', 'D', 'T',
                 'E', 'R', 'R', static_cast<unsigned char>(tiles.empty() ? '1' : '2')};
         auto word = [&](uint32_t n) {
@@ -145,6 +219,16 @@ struct Land {
             if (!tiles.empty())
                 word(c.layers);
         }
+        return b;
+    }
+    void write(const std::filesystem::path &file) {
+        if (source != file && std::filesystem::exists(std::filesystem::symlink_status(file)))
+            throw std::runtime_error("A terrain file already exists. Choose another mission name.");
+        if (source == file && saved == revision)
+            return;
+        if (source.empty() && revision == 0)
+            return;
+        const auto b=bytes();
         writeAtomic(file, b);
         source = file;
         saved = revision;

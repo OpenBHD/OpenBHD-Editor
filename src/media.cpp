@@ -3,6 +3,7 @@ void Editor::mediaOpened(const string &file, bool sound) {
   if (sound) {
     auto panel = std::make_unique<AudioPanel>();
     panel->open(fs::u8path(file));
+    panel->setMission(path);
     audio = std::move(panel);
   } else {
     auto panel = std::make_unique<TexturePanel>();

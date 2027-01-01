@@ -1,4 +1,5 @@
 #include "model.hpp"
+#include "icons.hpp"
 #include "interface.hpp"
 
 namespace {
@@ -13,10 +14,35 @@ constexpr Command commands[] = {{"Wireframe   W", SDLK_W},
                                 {"Texture   T", SDLK_T},
                                 {"Reset   R", SDLK_R}};
 } // namespace
-void ModelViewer::event(const SDL_Event &e) {
+ModelViewer::Request ModelViewer::event(const SDL_Event &e) {
+  if (e.type == SDL_EVENT_KEY_DOWN) {
+    if (e.key.key == SDLK_ESCAPE)
+      return Request::Close;
+    if (e.key.mod & SDL_KMOD_CTRL) {
+      if (e.key.key == SDLK_O)
+        return Request::Open;
+      if (e.key.key == SDLK_S && !scene)
+        return Request::Save;
+      if (!scene)
+        authorEvent(e);
+      return Request::None;
+    }
+  }
+  if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
+    if (e.button.y < 34 && e.button.x >= width - 34)
+      return Request::Close;
+    if (e.button.y >= 41 && e.button.y < 69) {
+      if (e.button.x >= 613 && e.button.x < 733)
+        return Request::Open;
+      if (!scene && e.button.x >= 738 && e.button.x < 858)
+        return Request::Save;
+    }
+  }
   if (!scene)
-    return;
-  if (e.type == SDL_EVENT_MOUSE_MOTION && (e.motion.state & SDL_BUTTON_LMASK)) {
+    authorEvent(e);
+  if (e.type == SDL_EVENT_MOUSE_MOTION && (e.motion.state & SDL_BUTTON_LMASK) &&
+      !scrub && e.motion.x < width - side && e.motion.y >= 76 &&
+      e.motion.y < height - (scene ? 32 : 106)) {
     yaw = std::remainder(yaw + e.motion.xrel * .5, 360.);
     pitch = std::clamp(pitch + e.motion.yrel * .5, -90., 90.);
   }
@@ -25,14 +51,13 @@ void ModelViewer::event(const SDL_Event &e) {
   SDL_Keycode key = 0;
   if (e.type == SDL_EVENT_KEY_DOWN)
     key = e.key.key;
-  if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
-      e.button.button == SDL_BUTTON_LEFT) {
+  if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
     int x = int(e.button.x), y = int(e.button.y);
     if (y >= 41 && y <= 69 && x >= 8 && x < 608)
       key = commands[(x - 8) / 120].key;
-    if (x >= width - side && y >= 312 && y <= 340)
+    if (scene && x >= width - side && y >= 312 && y <= 340)
       key = x < width - side / 2 ? SDLK_LEFT : SDLK_RIGHT;
-    if (x >= width - side && y >= 103 && y < 295)
+    if (scene && x >= width - side && y >= 103 && y < 295)
       key = SDLK_T;
   }
   switch (key) {
@@ -43,11 +68,14 @@ void ModelViewer::event(const SDL_Event &e) {
     flat = !flat;
     break;
   case SDLK_T:
-    if (!tiles.empty())
+    if (!tiles.empty() || imported.uv) {
       texture = !texture;
+      if (!scene)
+        solo = false;
+    }
     break;
   case SDLK_I:
-    if (!tiles.empty()) {
+    if (!tiles.empty() || !scene) {
       solo = !solo;
       texture = false;
     }
@@ -65,9 +93,10 @@ void ModelViewer::event(const SDL_Event &e) {
     texture = flat = solo = wire = false;
     break;
   }
+  return Request::None;
 }
 void ModelViewer::draw(Canvas &c, const Palette &p) {
-  if (!scene || c.w < 700 || c.h < 420)
+  if (c.w < 700 || c.h < 420 || (!scene && (c.w < 860 || c.h < 600)))
     return;
   width = c.w;
   height = c.h;
@@ -78,26 +107,46 @@ void ModelViewer::draw(Canvas &c, const Palette &p) {
   };
   box(0, 0, width, height, p.panel);
   box(0, 0, width, 34, p.base);
-  c.text(14, 9, "Model viewer", p.text, true);
-  c.text(151, 9, name + "   Type " + to_string(type), p.accent, true);
-  c.text(width - 145, 9, "Esc    Back to map", p.muted);
+  c.text(14, 9, scene ? "Model viewer" : "Model editor", p.text, true);
+  auto label = name + (scene ? "   Type " + to_string(type) : dirty() ? " *" : "");
+  if (c.width(label, true) > width - 320)
+    label = dirty() ? "Edited OBJ *" : "Model";
+  c.text(151, 9, label, p.accent, true);
+  c.text(width - 143, 9, "Esc   Close", p.muted);
+  box(width - 32, 4, 26, 26, p.panel);
+  drawIcon(c, "Close", width - 27, 9, p.text);
   bool active[] = {wire, flat, solo, texture, false};
   for (int i = 0; i < 5; ++i) {
     bool enabled = !tiles.empty() || (i != 2 && i != 3);
     box(8 + i * 120, 41, 117, 28, active[i] ? p.active : p.base);
-    c.text(20 + i * 120, 47, commands[i].name,
+    if ((i == 3 && imported.uv) || (i == 2 && !scene))
+      enabled = true;
+    c.text(20 + i * 120, 47,
+           !scene && i == 3   ? "UV checker   T"
+           : !scene && i == 2 ? "Normals   I"
+                              : commands[i].name,
            active[i] ? p.accent
            : enabled ? p.text
                      : p.muted);
   }
   box(0, 76, edge, height - 108, p.field);
+  if (c.w >= 740) {
+    box(613, 41, 120, 28, p.base);
+    drawIcon(c, "Open", 621, 47, p.text);
+    c.text(644, 47, "Import OBJ", p.text);
+  }
+  if (!scene) {
+    box(738, 41, 120, 28, p.base);
+    drawIcon(c, "Save as", 746, 47, p.text);
+    c.text(769, 47, "Export OBJ", p.text);
+    return author(c, p);
+  }
   auto image = [&](int x, int y, int n) {
     for (int j = 0; j < n; j++)
       for (int i = 0; i < n; i++) {
         auto color = pixel(i * 128 / n, j * 128 / n);
         c.pixels[size_t(y + j) * width + x + i] =
-            color ? (color & 0xffffff)
-                  : ((i / 12 + j / 12) % 2 ? p.line : p.field);
+            color ? (color & 0xffffff) : ((i / 12 + j / 12) % 2 ? p.line : p.field);
       }
   };
   if (texture) {
@@ -118,9 +167,9 @@ void ModelViewer::draw(Canvas &c, const Palette &p) {
     c.text(edge + 148, 318, "Next", p.text);
     c.text(edge + 20, 351, "128 x 128 atlas preview", p.muted);
   }
-  c.text(edge + 20, 373, to_string(triangles) + " triangles", p.text);
-  c.text(
-      12, height - 24,
-      "Drag to orbit    Wheel to zoom    Left and right keys select textures",
-      p.muted);
+  c.text(edge + 20, 373,
+         to_string(triangles) + (triangles == 1 ? " triangle" : " triangles"), p.text);
+  c.text(12, height - 24,
+         "Drag to orbit    Wheel to zoom    Left and right keys select textures",
+         p.muted);
 }

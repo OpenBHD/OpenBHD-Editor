@@ -1,3 +1,4 @@
+#include "catalogue.hpp"
 #include "interface.hpp"
 #include <set>
 static string fold(string s) {
@@ -17,18 +18,17 @@ void Editor::objectList(int y, int bottom) {
   rect(8, y, side - 22, bottom - y - 10, p.field);
   std::set<int> types;
   const auto needle = fold(query);
+  const auto &rows = library ? librarySource().objects() : doc.objects();
   int count = 0;
-  for (int i = 0; i < int(doc.objects().size()); ++i) {
-    auto &o = doc.objects()[i];
-    if (library && !types.insert(o.type).second)
-      continue;
-    string name = o.type == 6001    ? "Player start"
-                  : o.type == 6005  ? "Waypoint"
-                  : o.model.empty() ? "Type " + to_string(o.type)
-                                    : o.model;
+  for (int i = 0; i < int(rows.size()); ++i) {
+    auto &o = rows[i];
+    string name = editor::modelName(o);
     string title = library ? name : "#" + to_string(o.id) + "    " + name;
-    if (!query.empty() &&
-        fold(title + " " + to_string(o.type)).find(needle) == string::npos)
+    if (!query.empty() && fold(title + " " + o.model + " " + to_string(o.type) +
+                               " " + to_string(o.id))
+                                  .find(needle) == string::npos)
+      continue;
+    if (library && !types.insert(o.type).second)
       continue;
     if (count++ < scroll || y + 24 > bottom - 8)
       continue;

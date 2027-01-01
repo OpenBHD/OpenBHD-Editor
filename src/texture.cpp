@@ -74,6 +74,128 @@ uint32_t TexturePanel::read(int x, int y) const {
   auto &b = current.data;
   return b[at] | (b[at + 1] << 8) | (b[at + 2] << 16);
 }
+// Height comes from the chosen channel of the working image. These are
+// artist-controlled estimates, not measured surface properties.
+uint32_t TexturePanel::material(int x, int y, Preview mode) const {
+  if (mode == Base)
+    return read(x, y);
+  auto sample = [&](int i, int j) {
+    if (wrap) {
+      if (i < 0)
+        i += width;
+      else if (i >= width)
+        i -= width;
+      if (j < 0)
+        j += height;
+      else if (j >= height)
+        j -= height;
+    } else {
+      i = std::clamp(i, 0, width - 1);
+      j = std::clamp(j, 0, height - 1);
+    }
+    uint32_t rgb = read(i, j);
+    double value = 0;
+    switch (channel) {
+    case 0:
+      value = .2126 * (rgb >> 16) + .7152 * ((rgb >> 8) & 255) +
+              .0722 * (rgb & 255);
+      break;
+    case 4:
+      value = current.data[address(i, j) + 3];
+      break;
+    default:
+      value = (rgb >> (8 * (3 - channel))) & 255;
+    }
+    return invert ? 1 - value / 255 : value / 255;
+  };
+  auto byte = [](double v) {
+    return uint32_t(std::round(255 * std::clamp(v, 0., 1.)));
+  };
+  double r =
+      std::clamp((rough + contrast * (.5 - sample(x, y))) * .01, .04, 1.);
+  if (mode == Roughness)
+    return byte(r) * 0x010101;
+  // Sobel gradient in tangent space. Image rows increase downwards.
+  double tl = sample(x - 1, y - 1), t = sample(x, y - 1),
+         tr = sample(x + 1, y - 1);
+  double bl = sample(x - 1, y + 1), b = sample(x, y + 1),
+         br = sample(x + 1, y + 1);
+  double nx =
+      (tl + 2 * sample(x - 1, y) + bl - tr - 2 * sample(x + 1, y) - br) *
+      relief / 8;
+  double ny = (bl + 2 * b + br - tl - 2 * t - tr) * relief / 8;
+  double nz = 1 / std::sqrt(nx * nx + ny * ny + 1);
+  nx *= nz;
+  ny *= nz;
+  if (mode == Normal)
+    return byte(.5 + .5 * nx) << 16 | byte(.5 + (flipY ? -.5 : .5) * ny) << 8 |
+           byte(.5 + .5 * nz);
+  // Fixed view along +Z, directional key and GGX dielectric highlight.
+  const double a = azimuth * 3.14159265359 / 180;
+  const double nl =
+      std::max(0., .8 * std::cos(a) * nx + .8 * std::sin(a) * ny + .6 * nz);
+  double nh = std::clamp((nl + nz) / std::sqrt(3.2), 0., 1.);
+  double r4 = r * r * r * r, k = (r + 1) * (r + 1) / 8;
+  double den = nh * nh * (r4 - 1) + 1;
+  double spec =
+      .01 * r4 / (den * den * (nz * (1 - k) + k) * (nl * (1 - k) + k));
+  auto base = read(x, y);
+  auto shade = [&](int shift) {
+    double light =
+        std::pow(((base >> shift) & 255) / 255., 2.2) * (.16 + .96 * nl) +
+        nl * spec;
+    return byte(std::pow(light / (1 + .32 * light), 1 / 2.2)) << shift;
+  };
+  return shade(16) | shade(8) | shade(0);
+}
+
+void TexturePanel::exportMaps() {
+  require(!current.data.empty());
+  auto name = source.stem();
+  for (int i = 1; i <= 999; ++i) {
+    auto folder = source.parent_path() / name;
+    folder += "-pbr" + to_string(i);
+    if (fs::exists(fs::symlink_status(folder)) || !fs::create_directory(folder))
+      continue;
+    // Write one map at a time. The TGA header keeps full source dimensions
+    // and declares top-left origin regardless of the input orientation.
+    auto normal = folder / "normal.tga", roughness = folder / "roughness.tga";
+    bool wroteNormal = false;
+    try {
+      Bytes data(18 + size_t(width) * height * 3);
+      data[2] = 2;
+      data[12] = width & 255;
+      data[13] = width >> 8;
+      data[14] = height & 255;
+      data[15] = height >> 8;
+      data[16] = 24;
+      data[17] = 32;
+      for (auto mode : {Normal, Roughness}) {
+        size_t offset = 18;
+        for (int j = 0; j < height; ++j)
+          for (int i = 0; i < width; ++i) {
+            auto rgb = material(i, j, mode);
+            for (int q = 0; q < 3; q++)
+              data[offset++] = uint8_t(rgb >> (q * 8));
+          }
+        writeAtomic(mode == Normal ? normal : roughness, data);
+        if (mode == Normal)
+          wroteNormal = true;
+      }
+    } catch (...) {
+      std::error_code ec;
+      if (wroteNormal)
+        fs::remove(normal, ec);
+      fs::remove(folder, ec);
+      throw;
+    }
+    status =
+        "Saved normal.tga and roughness.tga in " + folder.filename().u8string();
+    return;
+  }
+  throw std::runtime_error("Choose another folder for material maps.");
+}
+
 void TexturePanel::fit() {
   zoom = std::max(.01, std::min({32., (screenW - side - 32.) / width,
                                  (screenH - bar - bottom - 32.) / height}));
@@ -164,14 +286,21 @@ void TexturePanel::draw(Canvas &c, const Palette &p) {
   };
   rect(0, 0, c.w, c.h, p.panel);
   rect(side, bar, c.w - side, c.h - bar - bottom, p.base);
+  std::vector<uint32_t> line(preview == Base ? 0 : width);
+  int prior = -1;
   for (int j = std::max(bar, int(std::ceil(upper)));
        j < std::min(c.h - bottom, int(std::ceil(upper + zoom * height))); ++j) {
     int y = std::clamp(int((j - upper) / zoom), 0, height - 1);
+    int last = -1;
     for (int i = std::max(side, int(std::ceil(left)));
          i < std::min(c.w, int(std::ceil(left + zoom * width))); ++i) {
       int x = std::clamp(int((i - left) / zoom), 0, width - 1);
-      auto rgb = read(x, y);
-      if (hasAlpha) {
+      if (preview != Base && y != prior && x != last) {
+        line[x] = material(x, y, preview);
+        last = x;
+      }
+      auto rgb = preview == Base ? read(x, y) : line[x];
+      if (preview == Base && hasAlpha) {
         int alpha = current.data[address(x, y) + 3],
             bg = ((i / 10 + j / 10) & 1) ? 147 : 185;
         auto ch = [&](int s) {
@@ -181,6 +310,7 @@ void TexturePanel::draw(Canvas &c, const Palette &p) {
       }
       c.pixels[size_t(j) * c.w + i] = rgb;
     }
+    prior = y;
   }
   c.text(13, 12, "Texture editor" + string(dirty() ? " *" : ""), p.text, true);
   c.text(side + 12, 12,
@@ -188,6 +318,37 @@ void TexturePanel::draw(Canvas &c, const Palette &p) {
              to_string(bpp * 8) + " bit     " + to_string(int(zoom * 100)) +
              "%",
          p.muted);
+  const char *tabs[] = {"Paint", "Normal", "Roughness", "Lighting"};
+  for (int i = 0; i < 4; i++)
+    btn(c.w - 403 + i * 99, 6, 95, tabs[i], preview == i);
+  if (preview != Base) {
+    const char *channels[] = {"Luminance", "Red", "Green", "Blue", "Alpha"};
+    c.text(14, 55, "Height source", p.text, true);
+    btn(14, 80, 177, channels[channel]);
+    btn(14, 115, 177, invert ? "Black is high" : "White is high", invert);
+    btn(14, 150, 177, wrap ? "Tile edges" : "Clamp edges", wrap);
+    btn(14, 185, 177, flipY ? "DirectX normals" : "OpenGL normals", flipY);
+    auto change = [&](int y, const string &title, const string &value) {
+      c.text(14, y, title, p.text, true);
+      btn(14, y + 22, 34, "-");
+      btn(52, y + 22, 101, value);
+      btn(157, y + 22, 34, "+");
+    };
+    change(228, "Relief", to_string(relief));
+    change(287, "Roughness", to_string(rough) + " %");
+    change(346, "Contrast", to_string(contrast) + " %");
+    change(405, "Light angle", to_string(azimuth) + " deg");
+    btn(14, 474, 177, "Export both maps", true);
+    btn(14, 511, 177, "Fit image");
+    c.text(14, 554, "Maps use current edits.", p.muted);
+    c.text(14, 576, "Return to Paint to edit.", p.muted);
+    c.text(13, c.h - 23,
+           status.empty() ? "Estimated from image colors. Export writes a new "
+                            "folder beside the source."
+                          : status,
+           p.muted);
+    return;
+  }
   c.text(14, 55, "Brush color", p.text, true);
   rect(14, 80, 42, 28, brush);
   btn(62, 80, 129, typing ? "#" + entry + "_" : hex(brush), typing);
@@ -220,8 +381,12 @@ void TexturePanel::event(const SDL_Event &e) {
         history(false);
       if (k == SDLK_Y)
         history(true);
-      if (k == SDLK_S && !e.key.repeat)
-        save();
+      if (k == SDLK_S && !e.key.repeat) {
+        if (preview == Base)
+          save();
+        else
+          exportMaps();
+      }
     } else if (typing && k == SDLK_BACKSPACE && !entry.empty())
       entry.pop_back();
     return;
@@ -264,7 +429,41 @@ void TexturePanel::event(const SDL_Event &e) {
   if (down) {
     dragging = painting = panning = typing = false;
     status.clear();
-    if (x < side && e.button.button == SDL_BUTTON_LEFT) {
+    if (e.button.button == SDL_BUTTON_LEFT && y >= 6 && y < 34) {
+      for (int i = 0; i < 4; i++) {
+        int tab = screenW - 403 + i * 99;
+        if (x >= tab && x < tab + 95)
+          preview = Preview(i);
+      }
+      return;
+    }
+    if (preview != Base && e.button.button == SDL_BUTTON_LEFT && x >= 14 &&
+        x < 191) {
+      auto row = [&](int a) { return y >= a && y < a + 28; };
+      int d = x < 48 ? -1 : x >= 157 ? 1 : 0;
+      if (row(80))
+        channel = (channel + 1) % (hasAlpha ? 5 : 4);
+      if (row(115))
+        invert = !invert;
+      if (row(150))
+        wrap = !wrap;
+      if (row(185))
+        flipY = !flipY;
+      if (row(250))
+        relief = std::clamp(relief + d, 0, 32);
+      if (row(309))
+        rough = std::clamp(rough + 5 * d, 5, 100);
+      if (row(368))
+        contrast = std::clamp(contrast + 5 * d, -100, 100);
+      if (row(427))
+        azimuth = (azimuth + 360 + 15 * d) % 360;
+      if (row(474))
+        exportMaps();
+      if (row(511))
+        fit();
+      return;
+    }
+    if (preview == Base && x < side && e.button.button == SDL_BUTTON_LEFT) {
       auto hit = [&](int a, int b, int w) {
         return x >= a && x < a + w && y >= b && y < b + 28;
       };
@@ -297,8 +496,8 @@ void TexturePanel::event(const SDL_Event &e) {
       return;
     }
   }
-  if (x < side || y < bar || y >= screenH - bottom || x < left || y < upper ||
-      zoom <= 0)
+  if (preview != Base || x < side || y < bar || y >= screenH - bottom ||
+      x < left || y < upper || zoom <= 0)
     return;
   int i = int((x - left) / zoom), j = int((y - upper) / zoom);
   if (i >= width || j >= height)

@@ -424,8 +424,7 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
             if (auto c = land->at(i, j)) {
                 if (c->height >= 0)
                     base = c->height / 256.;
-                if (c->color >= 0)
-                    shade = c->color;
+                shade = land->pigment(i, j, shade, *c);
             }
         level = data ? float(water - base) : 0;
         if (data && level < 1) {
@@ -650,8 +649,8 @@ void View::overview(Canvas &out, const editor::Document &doc, int selected) {
                     c = data->colors[n];
                 if (land) {
                     auto sample = land->at(east, north);
-                    if (sample && sample->color >= 0)
-                        c = sample->color;
+                    if (sample)
+                        c = land->pigment(east,north,c,*sample);
                 }
                 if (soil(east, north) < water)
                     c = 0x39667a;
@@ -710,6 +709,18 @@ void View::overview(Canvas &out, const editor::Document &doc, int selected) {
         }
 }
 
+uint32_t View::groundColor(int i, int j, bool layered) const {
+    int n = data ? data->index(i, j) : -1;
+    uint32_t shade = n < 0 || !data->colors[n] ? 0x566050 : data->colors[n];
+    if (groundMaterial)
+        shade = groundMaterial(i, j, shade);
+    if (land)
+        if (auto c = land->at(i, j))
+            return layered        ? land->pigment(i, j, shade, *c)
+                   : c->color < 0 ? shade
+                                  : uint32_t(c->color);
+    return shade;
+}
 double View::soil(int i, int j) const {
     if (land)
         if (auto cell = land->at(i, j); cell && cell->height >= 0)
@@ -731,6 +742,9 @@ void View::loadLand(const std::filesystem::path &bms) {
     next->read(std::filesystem::path(bms).replace_extension(".land"));
     land = std::move(next);
     updated(true);
+}
+std::vector<unsigned char> View::landBytes() const {
+    return land ? land->bytes() : Land::Bytes{};
 }
 void View::saveLand(const std::filesystem::path &bms) {
     if (!land)
@@ -795,3 +809,16 @@ bool View::redoLand() {
 }
 
 #include "model_mesh.inl"
+
+bool View::project(double east,double north,double height,int &px,int &py) const {
+    if(w<=0||h<=0)return false;
+    Lens lens(*this,w,h);
+    auto p=lens.camera(east-x,north-y,height-z);
+    if(!top&&p.d<=.1)return false;
+    double scale=lens.f/(top?lens.dist:p.d);
+    double u=lens.u+p.x*scale,v=lens.v-p.y*scale;
+    if(!(u>=0&&u<w&&v>=0&&v<h))return false;
+    px=left+int(u);
+    py=upper+int(v);
+    return !inMap(px,py);
+}

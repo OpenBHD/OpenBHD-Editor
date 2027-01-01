@@ -39,8 +39,20 @@ void Script::open(fs::path p) {
     if (!in.read(text.data(), text.size()) || text.find('\0') != string::npos)
       throw std::runtime_error("Invalid WAC text");
   }
-  eol = text.empty() || text.find("\r\n") != string::npos ? "\r\n" : "\n";
+  loadText(std::move(text));
   path = p;
+}
+void Script::replaceAll(const string &text) {
+  current.anchor = 0;
+  current.caret = current.text.size();
+  replace(text);
+}
+void Script::loadText(string text) {
+  if (text.size() > limit || text.find('\0') != string::npos)
+    throw std::runtime_error("Invalid script");
+  initialized = true;
+  path.clear();
+  eol = text.empty() || text.find("\r\n") != string::npos ? "\r\n" : "\n";
   saved = text;
   current = {text};
   undo.clear();
@@ -193,8 +205,11 @@ void Script::draw(Canvas &c) {
   left = std::clamp(left, col + 1 - std::min(cols, col + 1), col);
   box(0, 0, c.w, c.h, p.panel);
   box(56, 36, c.w, rows * 19, p.field);
-  c.text(12, 10, path.filename().u8string() + (dirty() ? " *" : ""), p.accent,
-         true);
+  c.text(
+      12, 10,
+      (path.empty() ? string("Mission script") : path.filename().u8string()) +
+          (dirty() ? " *" : ""),
+      p.accent, true);
   c.text(12, c.h - 24,
          "Ctrl+S Save     Ctrl+Z Undo     Ctrl+Y Redo     Ctrl+E Return to "
          "mission",

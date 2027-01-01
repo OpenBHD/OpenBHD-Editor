@@ -25,6 +25,14 @@ request("tools/call", name="mission_objects", arguments={"limit": 101})
 request("tools/call", name="viewport_capture", arguments={"path": "unsafe"})
 request("tools/call", name="viewport_capture")
 request("tools/call", name="mission_save")
+request("tools/call", name="mission_trace", arguments={"seconds": 1, "ssn": 5})
+request("tools/call", name="playtest_capture", arguments={"seconds": 1})
+request("tools/call", name="benchmark", arguments={"width": 320, "height": 180,
+        "frames": 10, "warmup": 1, "skip": 2, "enhanced": False})
+request("tools/call", name="benchmark", arguments={"frames": 301})
+request("tools/call", name="benchmark", arguments={"enhanced": 1})
+request("tools/call", name="mission_trace", arguments={"seconds": 31})
+request("tools/call", name="playtest_capture", arguments={"start": 0})
 request("ping")
 lines = [json.dumps(r) for r in requests]
 lines.insert(2, '{"jsonrpc":"2.0","method":"notifications/initialized"}')
@@ -34,7 +42,7 @@ result = subprocess.run([sys.argv[1], "--mcp", sys.argv[2], "BH01"], input=data,
 r = [json.loads(line) for line in result.stdout.splitlines()]
 assert [a["id"] for a in r] == list(range(len(requests)))
 assert r[0]["error"]["code"] == -32600
-for i in [7, 8, 10]:
+for i in [7, 8, 10, 14, 15, 16, 17]:
     assert r[i]["error"]["code"] == -32602
 assert r[-1]["result"] == {}
 
@@ -53,6 +61,23 @@ if any(t["name"] == "viewport_capture" for t in r[2]["result"]["tools"]):
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     assert struct.unpack(">II", png[16:24]) == (960, 540)
     print("PNG capture passed")
+    playtest = base64.b64decode(r[12]["result"]["content"][0]["data"], validate=True)
+    assert playtest != png and struct.unpack(">II", playtest[16:24]) == (960, 540)
+trace = content(11)
+assert trace["code"] == "BH01" and trace["ssn"] == 5
+assert trace["samples"][0]["seconds"] == 0
+assert trace["samples"][-1]["seconds"] == 1
+assert "watched" in trace["samples"][-1] and "objectiveMasks" in trace["samples"][-1]
+assert len(trace["changes"]) <= 512 and trace["input"] == "neutral"
+bench = content(13)
+assert bench["measured"] == len(bench["trace"]) == 10
+assert bench["skipped"] == 2 and bench["warmed"] == 1
+assert bench["trace"][0]["seconds"] == .2
+assert bench["meanFps"] >= bench["low1Fps"] > 0
+assert bench["frameMs"]["p95"] <= bench["frameMs"]["max"]
+assert bench["passesMs"]["geometry"]["mean"] >= 0
+assert len(bench["budgets"]) == 5 and len(bench["slowest"]) == 5
+assert bench["geometry"]["triangles"] > 0
 print("Read-only MCP checks passed")
 
 assert not content(3)["editable"]
@@ -139,10 +164,28 @@ with tempfile.TemporaryDirectory() as root:
         assert call("terrain_undo")["water"] == water
         assert call("terrain_redo")["water"] == water+1
         assert call("terrain_sculpt", radius=3, delta=2, **point)["changed"]
+        before = call("editor_status")
+        timed = call("benchmark", width=320, height=180, frames=10, warmup=0, enhanced=True)
+        assert timed["waterMetres"] == water+1 and timed["landBytes"] > 12
+        assert before == call("editor_status")
         call("mission_save", name="terrain")
         assert (folder / "terrain" / "BH01.wac").read_bytes() == b"caf\xe9"
         assert (folder / "terrain" / "BH01.land").stat().st_size > 12
         assert not call("editor_status")["dirty"]
+        call("mission_new", code="TS06", title="Marker test")
+        location = dict(x=100, y=200, z=3)
+        call("marker_place", bad=True, kind="spawn", slot=3, **location)
+        spawn = call("marker_place", kind="spawn", slot=2, heading=-40, **location)
+        assert spawn["type"] == 6001 and spawn["heading"] == -40
+        call("history_undo")
+        assert call("mission_validate")["playerStarts"] == 1
+        call("marker_place", bad=True, kind="waypoint", **location)
+        wp = call("marker_place", kind="waypoint", route=1, loop=True, radius=9, **location)
+        assert wp["loop"] and wp["radius"] == 9 and wp["waypoint"] == 0
+        mark = call("marker_place", kind="destination", number=17, effect="smoke", **location)
+        assert mark["effect"] == "smoke" and mark["waypoint"] == 17
+        call("marker_place", bad=True, kind="destination", number=17, **location)
+        call("marker_place", bad=True, kind="destination", number=18, effect="x"*32, **location)
         client.stdin.close()
         assert client.wait(timeout=5) == 0
 print("MCP edit, event, history, selection and save checks passed")

@@ -1,9 +1,10 @@
 #include "interface.hpp"
 #include "renderer.hpp"
 static const std::vector<std::vector<string>> items = {
-    {"Open", "Campaign", "Save", "Save as", "Script", "Playtest", "Exit"},
-    {"Find", "Undo", "Redo", "Copy", "Paste", "Paste at view center",
-     "Duplicate", "Delete"},
+    {"New", "Open", "Campaign", "Save", "Save as", "Local history", "Script",
+     "Playtest", "Exit"},
+    {"Find", "Undo", "Redo", "Copy", "Paste", "Paste at view center", "Duplicate",
+     "Delete"},
     {
         "Grid",
         "Markers",
@@ -28,17 +29,19 @@ static const std::vector<std::vector<string>> items = {
         "Vulkan",
 #endif
     },
-    {"Top View", "3D View", "Focus", "Mission map", "Return to camera",
-     "North up", "Pop out map", "Pop out camera", "Close second window",
-     "Save position 1", "Save position 2", "Save position 3",
-     "Recall position 1", "Recall position 2", "Recall position 3"},
-    {"Graphite", "Maritime", "Woodland", "Limestone", "Classic light",
-     "Classic dark", "Customize..."},
+    {"Top View", "3D View", "Focus", "Mission map", "Return to camera", "North up",
+     "Pop out map", "Pop out camera", "Close second window", "Save position 1",
+     "Save position 2", "Save position 3", "Recall position 1", "Recall position 2",
+     "Recall position 3"},
+    {"Graphite", "Maritime", "Woodland", "Limestone", "Classic light", "Classic dark",
+     "Customize..."},
     {"Welcome", "Tutorials", "Controls", "Find command"},
-    {"Raise", "Lower", "Water +0.5", "Water -0.5", "Undo terrain",
+    {"Terrain brush", "Raise", "Lower", "Water +0.5", "Water -0.5", "Undo terrain",
      "Redo terrain"},
-    {"Customize...", "Events", "Script", "Model viewer", "Texture editor",
-     "Sound editor", "Benchmark"}};
+    {"Customize...", "Areas", "Place marker", "Scene tools", "Mission debugger",
+     "Solo start", "2 player starts", "3 player starts", "4 player starts", "Events",
+     "Script", "Model viewer", "Import OBJ", "Texture editor", "Sound editor",
+     "Cinematics", "Benchmark"}};
 
 void Editor::menus(int left) {
   int y = 27;

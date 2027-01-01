@@ -1,4 +1,5 @@
 #pragma once
+#include "model_obj.hpp"
 #include "platform.hpp"
 #include <memory>
 
@@ -22,8 +23,34 @@ class ModelViewer {
   void mesh(Canvas &, int, int, int, int, uint32_t);
   uint32_t pixel(int, int) const;
 
+  model::Mesh imported;
+  model::Edit edit;
+  std::vector<model::Edit> undo, redo;
+  uint64_t serial = 0, saved = 0;
+  int frame = 0;
+  bool running = false;
+  std::string status;
+  void author(Canvas &, const Palette &);
+  void importedMesh(Canvas &, int, int, int, int, uint32_t);
+  struct Button {
+    SDL_Rect r;
+    int code;
+  };
+  std::vector<Button> buttons;
+  bool scrub = false;
+  void modify(int);
+  void authorEvent(const SDL_Event &);
+  void remember();
+  void seek(int);
+
 public:
+  enum class Request { None, Open, Save, Close };
+  void importObj(const std::filesystem::path &);
+  void exportObj(const std::filesystem::path &);
+  bool dirty() const { return edit.revision != saved; }
+  bool playing() const { return running; }
+  void tick();
   void open(View &, const editor::Document &, int sel);
   void draw(Canvas &, const Palette &);
-  void event(const SDL_Event &);
+  Request event(const SDL_Event &);
 };

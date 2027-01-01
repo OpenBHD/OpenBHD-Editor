@@ -8,8 +8,7 @@
 struct Canvas {
   int w = 0, h = 0;
   std::vector<uint32_t> pixels;
-  void text(int x, int y, const std::string &s, uint32_t rgb,
-            bool bold = false);
+  void text(int x, int y, const std::string &s, uint32_t rgb, bool bold = false);
   int width(const std::string &s, bool bold = false);
 };
 
@@ -19,8 +18,7 @@ struct AuxiliaryPane {
   virtual void draw(Canvas &) = 0;
   virtual void event(const SDL_Event &) = 0;
 };
-void openAuxiliary(const std::string &title,
-                   std::unique_ptr<AuxiliaryPane> pane);
+void openAuxiliary(const std::string &title, std::unique_ptr<AuxiliaryPane> pane);
 void closeAuxiliary();
 bool auxiliaryOpen();
 
@@ -31,16 +29,30 @@ struct App {
   virtual bool dirty() const = 0;
   virtual bool save() = 0;
   virtual void mediaOpened(const std::string &, bool) {}
+  virtual bool modelDirty() const { return false; }
+  virtual void modelFile(const std::string &, bool) {}
+  virtual void closeModel() {}
   virtual bool closeMedia() { return true; }
   virtual void shutdown() {}
+  virtual bool animating() const { return false; }
+  virtual void advance() {}
+  virtual void finish() {}
   virtual void campaignFolder(const std::string &) {}
   virtual void opened(const std::string &path) = 0;
   virtual bool savedAs(const std::string &path) = 0;
 };
 
-int run(App &app, const std::string &title);
+struct EventPump {
+  virtual ~EventPump() = default;
+  virtual void start() = 0;
+  virtual bool handle(const SDL_Event &, const Canvas &, bool busy) = 0;
+  virtual void stop() = 0;
+};
+int run(App &app, const std::string &title, EventPump *pump = nullptr);
 void requestOpen();
 void requestMedia(bool audio);
+void requestModel(bool exporting);
+void requestCloseModel();
 int unsaved(const char *);
 void requestCampaign();
 void requestSaveAs();

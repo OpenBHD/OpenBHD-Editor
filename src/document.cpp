@@ -50,17 +50,28 @@ Field fieldFor(Property key, int type) {
         require((type == start) == (key == Property::Stance),
                 "Player starts store stance instead of team");
         return {67, 1, 0, UINT8_MAX};
-    case Property::Group: return {72, 1, 0, 127};
-    case Property::Route: return {73, 1, 0, 127};
-    case Property::Waypoint: return {74, 1, 0, UINT8_MAX};
-    case Property::Radius: return {28, 2, 0, UINT16_MAX};
-    case Property::Alert: return {66, 1, 0, UINT8_MAX};
-    case Property::Fov: return {56, 2, 0, UINT16_MAX};
-    case Property::AttackDistance: return {156, 2, 0, UINT16_MAX};
-    case Property::Advancement: return {152, 2, INT16_MIN, INT16_MAX};
-    case Property::Attributes: return {12, 4, 0, UINT32_MAX};
-    case Property::RemoveIfMore: return {68, 1, 0, UINT8_MAX};
-    case Property::RemoveIfLess: return {69, 1, 0, UINT8_MAX};
+    case Property::Group:
+        return {72, 1, 0, 127};
+    case Property::Route:
+        return {73, 1, 0, 127};
+    case Property::Waypoint:
+        return {74, 1, 0, UINT8_MAX};
+    case Property::Radius:
+        return {28, 2, 0, UINT16_MAX};
+    case Property::Alert:
+        return {66, 1, 0, UINT8_MAX};
+    case Property::Fov:
+        return {56, 2, 0, UINT16_MAX};
+    case Property::AttackDistance:
+        return {156, 2, 0, UINT16_MAX};
+    case Property::Advancement:
+        return {152, 2, INT16_MIN, INT16_MAX};
+    case Property::Attributes:
+        return {12, 4, 0, UINT32_MAX};
+    case Property::RemoveIfMore:
+        return {68, 1, 0, UINT8_MAX};
+    case Property::RemoveIfLess:
+        return {69, 1, 0, UINT8_MAX};
     }
     throw std::runtime_error("Unknown object property");
 }
@@ -150,7 +161,210 @@ void Document::save(const std::filesystem::path &path) {
     writeAtomic(path, copy);
     saved.swap(copy);
 }
-std::string Document::title() const { return bytes().empty() ? std::string() : label(bytes(), 4, 32); }
+std::string Document::title() const {
+    return bytes().empty() ? std::string() : label(bytes(), 4, 32);
+}
+Selection Document::starts() const {
+    Selection slots;
+    for (size_t i = 0; i < objects().size(); ++i)
+        if (objects()[i].type == start)
+            slots.push_back(i);
+    return slots;
+}
+bool Document::coop() const { return !bytes().empty() && bytes()[139] == 1; }
+
+bool Document::routeLoops(int route) const {
+    require(!bytes().empty() && route >= 1 && route <= 124, "Invalid route");
+    return !get(bytes(), state.first + stride * objects().size() + route * 136);
+}
+std::string Document::destinationEffect(size_t index) const {
+    require(index < objects().size() && objects()[index].type == 6088, "Select a destination");
+    return label(bytes(), state.first + stride * index + 117, 31);
+}
+size_t Document::placeMarker(const Document &library, const Marker &marker, double x, double y,
+                             double z) {
+    require(!bytes().empty(), "Open a mission first");
+    require(!marker.heading || (*marker.heading >= -360 && *marker.heading <= 360),
+            "Heading must be between -360 and 360");
+    // Validate the complete change before publishing a single undo step. A new
+    // player slot also changes the coop flag and waypoint indices.
+    Document trial;
+    trial.state = state;
+    size_t index;
+    if (marker.kind == Marker::Spawn) {
+        auto slots = starts();
+        require(marker.slot >= 1 && marker.slot <= 4 && size_t(marker.slot) <= slots.size() + 1,
+                "Add player starts in order");
+        if (size_t(marker.slot) > slots.size())
+            slots = trial.setStarts(marker.slot);
+        index = slots[marker.slot - 1];
+        trial.edit(index, x, y, z, marker.heading.value_or(trial.objects()[index].heading));
+    } else {
+        require(marker.kind == Marker::Waypoint || marker.kind == Marker::Destination,
+                "Unknown marker");
+        int type = marker.kind == Marker::Waypoint ? waypoint : 6088;
+        auto &all = library.objects();
+        auto it = std::find_if(all.begin(), all.end(),
+                               [&](auto &o) { return o.type == type && o.partition == 2; });
+        require(it != all.end(), "The installed library does not contain this marker");
+        auto group = library.collect({size_t(it - all.begin())});
+        auto &row = group.front().row;
+        move(row, 16, x);
+        move(row, 20, y);
+        move(row, 24, z);
+        if (marker.heading)
+            put(row, 52, uint16_t(*marker.heading), 2);
+        if (type == waypoint) {
+            require(marker.route >= 1 && marker.route <= 124, "Route must be 1 to 124");
+            require(marker.radius >= 1 && marker.radius <= 65535, "Radius must be 1 to 65535");
+            row[73] = static_cast<unsigned char>(marker.route);
+            put(row, 28, marker.radius, 2);
+        } else {
+            require(marker.number >= 1 && marker.number <= 255, "Destination must be 1 to 255");
+            for (auto &o : objects())
+                require(o.type != 6088 || o.waypoint != marker.number,
+                        "Destination number already in use");
+            require(marker.effect.size() <= 31 && marker.effect.find(char(0)) == std::string::npos,
+                    "Effect names fit 31 Latin-1 characters");
+            row[74] = static_cast<unsigned char>(marker.number);
+            std::fill(row.begin() + 117, row.begin() + 149, 0);
+            std::copy(marker.effect.begin(), marker.effect.end(), row.begin() + 117);
+        }
+        index = trial.insert(group, 0, 0, 0).front();
+        if (type == waypoint)
+            put(trial.state.bytes,
+                trial.state.first + stride * trial.objects().size() + marker.route * 136,
+                marker.loop ? 0 : 1);
+    }
+    commit(std::move(trial.state.bytes));
+    return index;
+}
+
+Selection Document::setStarts(int count, double spacing) {
+    require(count >= 1 && count <= 4, "Choose one to four players");
+    require(spacing > 0 && spacing <= 100, "Use spacing above zero and up to 100 m");
+    auto slots = starts();
+    require(!slots.empty(), "Missing player start");
+    const auto &lead = objects()[slots.front()];
+    const size_t total = size_t(count);
+    const size_t length = bytes().size() - slots.size() * stride + total * stride;
+    require(length <= limit, "Mission too large");
+    Bytes b;
+    b.reserve(length);
+    auto cursor = bytes().begin();
+    // Remove only excess starts, preserving interleaved markers and opaque data.
+    for (size_t i = total; i < slots.size(); ++i) {
+        auto row = bytes().begin() + state.first + slots[i] * stride;
+        b.insert(b.end(), cursor, row);
+        auto n = 164 + objects()[slots[i]].partition * 4;
+        put(b, n, get(b, n) - 1);
+        cursor = row + stride;
+    }
+    if (total > slots.size()) {
+        std::array<bool, 10000> used{};
+        for (const auto &o : objects())
+            if (o.id < int(used.size()))
+                used[o.id] = true;
+        unsigned serial = 9999;
+        const double radians = lead.heading * .017453292519943295;
+        const double c = std::cos(radians), s = std::sin(radians);
+        const double dx[] = {0, -c, c, -s}, dy[] = {0, s, -s, -c};
+        auto first = bytes().begin() + state.first + slots.front() * stride;
+        auto after = bytes().begin() + state.first + (slots.back() + 1) * stride;
+        require(lead.partition == objects()[slots.back()].partition,
+                "Player starts span multiple partitions");
+        b.insert(b.end(), cursor, after);
+        cursor = after;
+        auto n = 164 + lead.partition * 4;
+        put(b, n, get(b, n) + uint32_t(total - slots.size()));
+        for (size_t slot = slots.size(); slot < total; ++slot) {
+            while (serial && used[serial])
+                --serial;
+            require(serial != 0, "No free serial number");
+            auto row = b.size();
+            b.insert(b.end(), first, first + stride);
+            put(b, row + 8, serial--, 2);
+            move(b, row + 16, std::nearbyint((lead.x + spacing * dx[slot]) * 65536.) / 65536.);
+            move(b, row + 20, std::nearbyint((lead.y + spacing * dy[slot]) * 65536.) / 65536.);
+        }
+    }
+    b.insert(b.end(), cursor, bytes().end());
+    b[139] = count > 1;
+    commit(std::move(b), true);
+    return starts();
+}
+
+Document Document::blank(const std::string &name) const {
+    const auto slots = starts();
+    require(!slots.empty(), "Missing player start");
+    const auto &lead = objects()[slots.front()];
+    Bytes b(bytes().begin(), bytes().begin() + state.first);
+    if (name != title()) {
+        // SDL supplies UTF-8. The BMS header has 31 Latin-1 bytes plus a NUL.
+        std::fill_n(b.begin() + 4, 32, 0);
+        size_t offset = 4;
+        for (size_t i = 0; i < name.size(); ++i) {
+            unsigned char ch = name[i];
+            if (ch >= 128) {
+                require((ch == 194 || ch == 195) && i + 1 < name.size() &&
+                            (name[i + 1] & 192) == 128,
+                        "Use Latin-1 characters in mission titles");
+                ch = static_cast<unsigned char>(((ch & 3) << 6) | (name[++i] & 63));
+            }
+            require(ch != 0 && offset < 35, "Use at most 31 characters without NUL");
+            b[offset++] = ch;
+        }
+    }
+    b[139] = 0;
+    for (int part = 0; part < 4; ++part)
+        put(b, 164 + part * 4, part == lead.partition);
+    put(b, 180, 1);
+    put(b, 576, 0, 2);
+    auto row = bytes().begin() + state.first + slots.front() * stride;
+    b.insert(b.end(), row, row + stride);
+    auto metadata = bytes().begin() + state.first + objects().size() * stride;
+    b.resize(b.size() + 128 * 136, 0);
+    b.insert(b.end(), metadata + 128 * 136, metadata + 20096);
+    const auto table = b.size();
+    b.resize(table + 12 + 24 + 4, 0); // One empty event and an empty trailer.
+    put(b, table, 1);
+    Document result;
+    result.state = decode(std::move(b));
+    return result;
+}
+
+int Document::areas() const { return bytes().empty() ? 0 : int(word(bytes(), 576)); }
+Record Document::area(int index) const {
+    require(index >= 0 && index < areas(), "Invalid area index");
+    size_t p = state.first + stride * objects().size() + 20096 + 32 * size_t(index);
+    Record row{};
+    for (size_t i = 0; i < row.size(); ++i)
+        row[i] = int32_t(get(bytes(), p + 4 * i));
+    return row;
+}
+void Document::replaceArea(int index, const Record &row) {
+    require(!bytes().empty() && index >= 0 && index <= areas(), "Invalid area index");
+    const bool append = index == areas();
+    if (!append && area(index) == row)
+        return;
+    require(row[0] > 0 && row[7] >= 0 && row[7] <= 2, "Invalid area number or type");
+    if (append || area(index)[0] != row[0])
+        for (int i = 0; i < areas(); ++i)
+            require(area(i)[0] != row[0], "Area number already in use");
+    require(row[1] < row[2] && row[3] < row[4] && (row[7] != 2 || row[5] < row[6]),
+            "Minimum must be below maximum on each active axis");
+    size_t p = state.first + stride * objects().size() + 20096 + 32 * size_t(index);
+    Bytes b = bytes();
+    if (append) {
+        require(areas() < 255 && b.size() <= limit - 32, "Area table full");
+        b.insert(b.begin() + p, 32, 0);
+        put(b, 576, areas() + 1, 2);
+    }
+    for (size_t i = 0; i < row.size(); ++i)
+        put(b, p + 4 * i, uint32_t(row[i]));
+    commit(std::move(b));
+}
+
 int Document::events() const { return bytes().empty() ? 0 : int(get(bytes(), 180)); }
 void Document::push(std::vector<Bytes> &stack, Bytes &data) {
     stack.push_back(std::move(data));
@@ -204,8 +418,8 @@ void Document::editProperty(size_t i, Property key, double value) {
     const auto type = objects()[i].type;
     auto f = fieldFor(key, type);
     if (!(value >= f.min && value <= f.max && std::trunc(value) == value))
-        throw std::runtime_error("Enter a whole number from " + std::to_string(f.min) +
-                                 " to " + std::to_string(f.max));
+        throw std::runtime_error("Enter a whole number from " + std::to_string(f.min) + " to " +
+                                 std::to_string(f.max));
     if (property(i, key) == value)
         return;
     Bytes b = bytes();
@@ -232,7 +446,8 @@ void Document::validate(const Selection &indices) const {
     require(std::adjacent_find(ordered.begin(), ordered.end()) == ordered.end(),
             "Duplicate object selection");
 }
-void Document::transform(const Selection &indices, double dx, double dy, double dz, double degrees) {
+void Document::transform(const Selection &indices, double dx, double dy, double dz,
+                         double degrees) {
     validate(indices);
     require(std::isfinite(degrees), "Invalid rotation");
     double cx = 0, cy = 0;
@@ -283,8 +498,20 @@ Selection Document::pasteGroup(double x, double y, double z) {
     return insert(clipboard, x, y, z);
 }
 size_t Document::duplicate(size_t i) { return duplicate(Selection{i}).front(); }
-Selection Document::duplicate(const Selection &indices,double dx,double dy,double dz) { return insert(collect(indices), dx,dy,dz); }
+Selection Document::duplicate(const Selection &indices, double dx, double dy, double dz) {
+    return insert(collect(indices), dx, dy, dz);
+}
+size_t Document::insertFrom(const Document &source, size_t index, double x, double y, double z) {
+    auto group = source.collect({index});
+    const auto &o = source.objects()[index];
+    return insert(group, x - o.x, y - o.y, z - o.z).front();
+}
 Selection Document::insert(const Group &group, double dx, double dy, double dz) {
+    require(!bytes().empty() && !group.empty() && group.size() <= 256, "Invalid object group");
+    for (const auto &item : group)
+        require(item.partition >= 0 && item.partition < 4 && item.row.size() == stride &&
+                    (item.partition != 2 || group.size() == 1),
+                "Invalid object template");
     require(bytes().size() + stride * group.size() <= limit, "Mission too large");
     std::array<bool, 10000> used{};
     int starts = 0, next = 0;
@@ -373,7 +600,7 @@ namespace {
 size_t eventBase(const Bytes &b, size_t first, size_t objects) {
     return first + stride * objects + 20096 + 32 * word(b, 576);
 }
-}
+} // namespace
 EventData Document::eventData(int index) const {
     require(index >= 0 && index < events(), "Invalid event index");
     const auto &b = bytes();
