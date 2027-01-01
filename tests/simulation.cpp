@@ -180,6 +180,11 @@ static void play(const std::filesystem::path &game) {
   for (int i = 0; i < 60; ++i)
     probe.play(input);
   check(std::abs(probe.state().seconds - before - 1.) < 1e-8, "Live clock depends on FPS");
+  input.seconds = .25;
+  const int tick = probe.state().tick;
+  probe.play(input);
+  check(probe.state().tick == tick + 5 && std::abs(probe.state().seconds - before - 1.25) < 1e-8,
+        "Slow frame dropped simulation time");
   probe.stop();
   check(!SDL_WasInit(SDL_INIT_AUDIO), "Closed preview retained audio");
   check(!probe.active() && sim.step(1).tick == 21, "Independent simulation lifetime");

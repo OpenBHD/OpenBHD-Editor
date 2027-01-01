@@ -52,7 +52,7 @@ struct App {
   virtual void shutdown() {}
   virtual bool testing() const { return false; }
   virtual bool animating() const { return false; }
-  virtual void advance() {}
+  virtual void advance(double = .05) {}
   virtual void finish() {}
   virtual void finishNew(const std::string &) {}
   virtual void campaignFolder(const std::string &) {}

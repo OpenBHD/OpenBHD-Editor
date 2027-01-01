@@ -46,6 +46,11 @@ if [ "${GPU:-auto}" = 1 ] || { [ "${GPU:-auto}" = auto ] && command -v glslangVa
 fi
 if [ -n "${OPENBHD_ENGINE:-}" ]; then
     native="$OPENBHD_ENGINE/native"
+    if [ -n "${OPENBHD_RENDERER:-}" ] && [ "${GPU:-auto}" != 0 ]; then
+        sh "$OPENBHD_RENDERER/tools/native_shaders.sh" "$out"
+        renderer="$OPENBHD_RENDERER/src/native"
+        set -- -DOPENBHD_PLAY_VULKAN -I"$renderer" -I"$out" "$renderer/geometry.cpp" "$@"
+    fi
     set -- -DOPENBHD_ENGINE -I"$native" "$native/runtime.cpp" "$native/world.cpp" \
         "$native/scene.cpp" "$native/events.cpp" "$native/routes.cpp" "$native/wac.cpp" "$native/landscape.cpp" "$@"
 fi

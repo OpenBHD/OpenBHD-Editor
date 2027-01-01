@@ -15,6 +15,9 @@ class PlaySession {
   bool paused = false, captured = false, full = false, held = false, pressed = false,
        aim = false;
   double dx = 0, dy = 0;
+  bool clear = true, muted = false;
+  Uint64 fpsStart = 0;
+  int rendered = 0, fps = 0;
   std::string issue;
   void capture(bool);
   void screen(bool);
@@ -25,7 +28,7 @@ class PlaySession {
 
 public:
   bool visible() const { return game.active(); }
-  bool playing() const { return visible() && !paused && !game.state().ended; }
+  bool playing() const { return visible() && !paused && (!game.state().ended || game.closing()); }
   bool fullscreen() const { return full; }
   int ticks() const { return visible() ? game.state().tick : 0; }
   void open(Editor &, bool fullscreen);

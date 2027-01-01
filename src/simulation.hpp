@@ -54,8 +54,13 @@ public:
   void begin(const std::filesystem::path &game, const std::string &base,
              const editor::Document &doc, const std::string &script,
              const std::vector<uint8_t> &land, int start = 1,
-             const std::vector<uint8_t> &models = {});
+             const std::vector<uint8_t> &models = {}, bool vulkan = false);
+  bool accelerated() const;
+  void clearPreview(bool enabled);
   void enableAudio();
+  bool hasAudio() const;
+  bool closing() const;
+  void advanceEnd(double seconds);
   void pauseAudio(bool);
   void play(const Input &);
   struct RenderTiming {

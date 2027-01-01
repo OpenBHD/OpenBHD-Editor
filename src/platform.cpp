@@ -197,7 +197,7 @@ void dispatch(SDL_Event &e) {
   if (e.type == SDL_EVENT_WINDOW_MOVED || e.type == SDL_EVENT_WINDOW_RESIZED ||
       e.type == SDL_EVENT_WINDOW_MAXIMIZED || e.type == SDL_EVENT_WINDOW_RESTORED)
     placement.slots[0].observe(window);
-  painting |= repaint;
+  painting |= repaint && !(editor && editor->testing() && e.type == SDL_EVENT_MOUSE_MOTION);
   if (e.type == resultEvent) {
     std::unique_ptr<char, decltype(&SDL_free)> path(static_cast<char *>(e.user.data1),
                                                     SDL_free);
@@ -431,18 +431,24 @@ int run(App &app, const std::string &title, EventPump *pump) {
     running = painting = true;
     if (pump)
       pump->start();
-    Uint64 nextFrame = 0;
+    Uint64 nextFrame = 0, previous = 0;
     while (running) {
       const bool playing = app.animating() && pending == Action::None &&
                            !(SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED);
       if (playing) {
-        auto now = SDL_GetTicks();
-        if (!nextFrame)
-          nextFrame = now + 50;
+        // Play follows elapsed time. Keep timeline, model and debugger ticks at 50 ms.
+        const Uint64 interval = app.testing() ? 16666667 : 50000000;
+        const auto now = SDL_GetTicksNS();
+        if (!nextFrame) {
+          previous = now;
+          nextFrame = now + interval;
+        }
         if (now >= nextFrame) {
-          app.advance();
+          app.advance(double(now - previous) * 1.e-9);
+          previous = now;
           painting = true;
-          nextFrame = now + 50;
+          nextFrame += interval;
+          if (nextFrame <= now) nextFrame = now + interval;
         }
       } else
         nextFrame = 0;
@@ -481,8 +487,9 @@ int run(App &app, const std::string &title, EventPump *pump) {
       }
       SDL_Event e{};
       if (playing) {
-        auto now = SDL_GetTicks();
-        if (!SDL_WaitEventTimeout(&e, now < nextFrame ? int(nextFrame - now) : 0))
+        const auto now = SDL_GetTicksNS();
+        const int wait = now < nextFrame ? int((nextFrame - now + 999999) / 1000000) : 0;
+        if (!SDL_WaitEventTimeout(&e, wait))
           continue;
       } else
         check(SDL_WaitEvent(&e));

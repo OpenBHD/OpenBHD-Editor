@@ -383,11 +383,22 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
                     float p = top ? 1 : d;
                     auto uv = [&](float f, float g, float q) {
                         float tex = p * (r * f * ia + u * g * ib + v * q * ic);
-                        return int((tex - std::floor(tex)) * 128) & 127;
+                        return (tex - std::floor(tex)) * 128 - .5f;
                     };
-                    rgb = data->atlas[tile * 16384 + uv(a.u, b.u, c.u) + 128 * uv(a.v, b.v, c.v)];
-                    if (!rgb)
-                        continue;
+                    const float tx = uv(a.u, b.u, c.u), ty = uv(a.v, b.v, c.v);
+                    if (!std::isfinite(tx) || !std::isfinite(ty)) continue;
+                    const int x0 = int(std::floor(tx)), y0 = int(std::floor(ty));
+                    auto fetch = [&](int x, int y) {
+                        return data->atlas[tile * 16384 + (x & 127) + 128 * (y & 127)];
+                    };
+                    // Keep cutout silhouettes and picking independent of filtering.
+                    rgb = fetch(int(tx + .5f), int(ty + .5f));
+                    if (!rgb) continue;
+                    auto row = [&](int y) {
+                        auto l = fetch(x0, y), r = fetch(x0 + 1, y);
+                        return tint(l ? l : rgb, r ? r : rgb, tx - x0);
+                    };
+                    rgb = tint(row(y0), row(y0 + 1), ty - y0);
                 }
                 depth[k] = d;
                 ids[k] = id;
@@ -398,8 +409,6 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
                         rgb = tint(0, rgb, light);
                     if (id >= 0 && id == selected)
                         rgb = tint(rgb, 0xffb542, .3f);
-                    if (!top)
-                        rgb = tint(rgb, 0xdacab0, (d - 22) / 355);
                 }
                 pixel(i, j) = rgb;
             }

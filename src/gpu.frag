@@ -29,6 +29,11 @@ uint tint(uint a, uint b, float t) {
            ((((a & 0xff00u)*(256u-k)+(b & 0xff00u)*k)>>8)&0xff00u);
 }
 float wave(float x) {return 1.-2.*abs(fract(x)*2.-1.);}
+uint filteredTap(int base, ivec2 pt, uint fallbackColor) {
+    ivec2 wrapped = pt & 127;
+    uint value = texelAt(base + wrapped.x + wrapped.y * 128);
+    return value == 0u ? fallbackColor : value;
+}
 void main(){
     int tile = material.x;
     vec2 uv = uvDepth.xy;
@@ -64,13 +69,21 @@ void main(){
         int index = tile*16384+p.y*128+p.x;
         color = texelAt(index);
         if(color==0u)discard;
+        vec2 sampleAt = fract(uv) * 128.0 - 0.5;
+        ivec2 corner = ivec2(floor(sampleAt));
+        vec2 weight = fract(sampleAt);
+        int base = tile * 16384;
+        uint a = filteredTap(base, corner, color);
+        uint b = filteredTap(base, corner + ivec2(1,0), color);
+        uint c = filteredTap(base, corner + ivec2(0,1), color);
+        uint d = filteredTap(base, corner + ivec2(1,1), color);
+        color = tint(tint(a,b,weight.x), tint(c,d,weight.x), weight.y);
     }
     if(wire != 0 && min(bary.x,min(bary.y,bary.z)) < .033)
         color = 0x89eebau;
     else {
         if(tile!=-2)color=tint(0u,color,detail.x);
         if(material.y>=0 && material.y==selected)color=tint(color,0xffb542u,.3);
-        if(top==0)color=tint(color,0xdacab0u,(uvDepth.z-22.0)/355.0);
     }
     outputPixel=uvec4(color,uint(material.y),floatBitsToUint(uvDepth.z),1u);
 }

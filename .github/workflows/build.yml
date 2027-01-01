@@ -49,13 +49,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: OpenBHD/OpenBHD
-          ref: be3c7f59da736af61b0e9167802269522b166c97
+          ref: 0e83b8ad1fdfd505072145df6ca4c303252af63c
           path: engine
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: OpenBHD/OpenBHD-Renderer
+          ref: a3b86b341203037e046ed817a9672d419a82bdd5
+          path: renderer
           persist-credentials: false
       - name: Compile and package
         env:
           TARGET: ${{ matrix.target }}
           OPENBHD_ENGINE: engine
+          OPENBHD_RENDERER: renderer
           OPENBHD_SENTRY_DSN: ${{ vars.OPENBHD_EDITOR_SENTRY_DSN }}
         run: |
           sudo apt-get update

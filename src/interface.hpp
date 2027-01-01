@@ -85,8 +85,8 @@ struct Editor : App {
   bool animating() const override {
     return play.playing() || (modeling && model.playing()) || cinema.playing() || debugger.playing();
   }
-  void advance() override {
-    if (play.visible()) play.advance();
+  void advance(double seconds = 1. / 60.) override {
+    if (play.visible()) play.advance(seconds);
     else if (modeling)
       model.tick();
     else
