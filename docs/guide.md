@@ -33,10 +33,60 @@ Use **Ctrl+1** through **Ctrl+3** to bookmark viewpoints and **1** through **3**
 
 Use the plus and minus controls to adjust the visible grid and snapping interval separately. Select **Raise** or **Lower** under **Terrain**, then click the ground. Use the bracket keys to adjust brush radius. Esc ends sculpting. Water controls change the waterline in half-metre increments.
 
-**Undo terrain** and **Redo terrain** are separate from object history. Check the coastline from above and in perspective before saving. Ripples and lighting are preview effects. The saved terrain records elevation and water level.
+**Undo terrain** and **Redo terrain** are separate from object history. Check the coastline from above and in perspective before saving. Ripples and lighting are preview effects. The terrain file stores elevation, water level and paint layers.
 
 ## Performance
 
-Choose a renderer in **View**. The status bar shows the active renderer and reports fallback to software. OpenGL needs a 3.3 core context. Vulkan uses SDL GPU. Both return pixels, depth and selection data to the editor. If a graphics driver fails, restart in software mode.
+Choose a renderer in **View**. The status bar shows FPS during continuous redraws, resident memory in MiB and the active renderer. It sleeps between interactions, so the FPS field can show two dashes. The renderer label reports fallback to software. OpenGL needs a 3.3 core context. Vulkan uses SDL GPU. Both return pixels, depth and selection data to the editor. If a graphics driver fails, restart in software mode.
 
 Run **Tools** then **Benchmark** at the same window size and camera position when comparing changes. This measures editor drawing, not game frame rate or mission completion.
+
+## Build a mission
+
+Open a campaign map, then choose **File** and **New**. Enter a title. The new mission keeps that map and one start. The original objects remain available in **Library**. Choose **Tools** and set the number of player starts. Check each position for walls, steep ground and water. Extra starts alone do not make a single-player script work in co-op.
+
+Select a group and open **Scene tools**. Adjust its position or heading together. To reuse a building compound, give the selection a name and choose **Store**. Choose **Place** to stamp a copy. Save the mission to keep the library in the companion `.compounds` file.
+
+For a road or fence, pick a piece, set spacing and choose **Draw**. Click the ground at each bend. Backspace removes the last bend. Check the preview before choosing **Place line**. Undo removes the line as a group.
+
+Choose **Place marker** under **Tools**. For a player start, choose an existing slot to move it or the next slot to add a player. For a waypoint, set the route, arrival radius and loop option. For a destination, choose an unused number and enter the effect name if needed. Choose **Pick location** and click the ground. Esc cancels placement.
+
+Open **Areas** to edit the boundaries used by mission triggers. In **Events**, check the area number, conditions and actions. **Ctrl+E** opens the mission script. Save before testing in the client.
+
+## Paint the landscape
+
+Choose **Terrain brush** under **Terrain**. Start with a small radius and low strength. Lower hardness to soften the edge. Use a square footprint for foundations. Raise or lower the ground, flatten a building pad to a target elevation, then smooth the approach.
+
+Use **Paint** to tint the ground. Shift-click to sample a color. For a repeating surface, select a texture layer, choose a preset or paste a PNG from the clipboard. Adjust the repeat distance and check the result close up. Changing a layer's tile affects every patch painted with it. Undo terrain reverses a stroke. Keep the `.land` file with the mission.
+
+## Debug an objective
+
+![The BH01 debugger showing a first-person frame, events, objectives and firing history](debugger.webp)
+
+Open **Mission debugger** under **Tools**. Select an event and press F9 to set a breakpoint. Press F10 to advance 50 milliseconds. Use **Resume** to run until a breakpoint or mission end. Enter an actor's serial in **Watch SSN**. When an objective stalls, compare the event conditions with the actor's group, route and current state. Check the timeline for an earlier event that failed to fire.
+
+The debugger runs a separate simulation with no player input. Restart it after editing the mission. Test scripted movement and combat in the client too.
+
+## Edit a mesh
+
+Use **Model viewer** to inspect a selected object. To edit a mesh, choose **Import OBJ** under **Tools**. Check the up axis, normals and scale. Use the UV checker before exporting.
+
+Scrub the timeline to frame zero and choose **Set key**. Move to another frame and change position, yaw or scale. Press Space to play. The ten-second track runs at 20 frames per second. Export a new OBJ and reopen it to check the result. The editor stores rigid keyframes in OBJ comments. Other applications may ignore or strip them. Skeletal animation and MTL files are unsupported.
+
+See [Textures and dialogue](media.md) for paint controls, PBR maps and voice recording formats.
+
+## Cameras and dialogue
+
+In **Tools**, choose **Cinematics**. Select **Introduction** or **Victory** and add a camera. Move to the next viewpoint, add a second camera and adjust the shot duration. Press Space to preview. Use **Mission cues** for timed or event-driven dialogue. Set the subtitle and voice filename, then choose **Listen** to check the recording. Save the mission to keep the `.cine` file. Copy referenced WAV files with the project.
+
+## Keep local versions
+
+Local history is off by default. Install Git on Linux or Git for Windows to use it. Save the mission, open **File**, choose **Local history** and enable it. Check the assets to include, describe the change and choose **Create checkpoint**. The next checkpoint includes the mission, companion files and only the assets you select. Check your selection again when reopening the panel.
+
+- **Compare with disk** lists changes since the selected checkpoint.
+- **Mark baseline** lets you select a second revision for comparison.
+- **Restore a copy** creates a folder beside the mission. Open the restored BMS to inspect it. Your working files stay in place.
+
+Closing the panel turns tracking off. Checkpoints are manual. Git reuses identical file contents and stores revisions under the editor's local settings folder. Each mission path has its own history. Moving the mission or saving under a new name starts a separate history. The list shows the latest 100 revisions. Older versions still take space. Keep a backup on another device.
+
+Keep assets beside the mission or one level down in `assets`. Choose up to 64 PNG, BMP, TGA, GLB, OBJ, PLY, STL or WAV files. The limits are 64 MiB per file and 256 MiB per checkpoint. Avoid editing the files in another application while creating a checkpoint.

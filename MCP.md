@@ -1,6 +1,6 @@
 # Local editor tools
 
-The native editor starts no server during normal use. The optional MCP process reads one campaign from an installed game. Its camera is independent of any running editor. The process has no network listener. Use `--mcp` for read-only access. Only `--mcp-edit` can save mission copies.
+The native editor starts no server during normal use. The optional MCP process reads one campaign from an installed game. The process has no network listener. Use `--mcp` for read-only access. Use `--mcp-edit` for a private editing process or `--mcp-live` for a visible session. Both editing modes can save copies.
 
 Build with the matching OpenBHD engine source. Use SDL 3.4 or newer for screenshots.
 
@@ -63,3 +63,27 @@ Replace both paths with absolute paths on your machine. This configuration only 
   }
 }
 ```
+
+## Share a live editor
+
+Launch a new window through your MCP client with the following arguments. Replace both paths.
+
+```json
+["--mcp-live", "/games/BHD", "BH01", "/home/player/missions"]
+```
+
+Call `editor_status` and check that `live` is true. The client and user share a camera, mission and undo history. Use `editor_capture` for a PNG of the editor window. The screenshot may include local names or script text. Ask before sharing it. If an edit returns `-32002`, finish the current tool or drag first. Closing the input stream leaves a window with unsaved changes open.
+
+## Build and test
+
+1. Use `mission_new` with `{"code":"TS03","title":"River crossing"}`. Use `mission_open` with only the code to edit an existing campaign instead.
+2. Set `mission_starts` with `{"count":4,"spacing":2}`. Inspect the results before placing objects.
+3. Search `library_list` and pass its template index to `object_place` with world coordinates `x` and `y`. Omit `z` to use the ground height.
+4. Read `area_inspect` before using `area_update`. Preserve all eight record fields. Area coordinates use signed 16.16 fixed point.
+5. Use `terrain_paint` with `x`, `y`, `radius`, packed RGB `color` and optional `strength` from zero to one.
+6. Call `mission_trace` with `{"seconds":5,"start":1}`. Add an actor's `ssn` to watch it. Compare fired events and objective masks with the expected timeline. Use `playtest_capture` with the same start and duration for a first-person image.
+7. Run `benchmark` with `{"frames":30,"warmup":5,"width":960,"height":540}`. Repeat with the same settings when comparing revisions.
+
+Use `marker_place` with coordinates `x`, `y`, `z` in metres. Supply a `kind` of `spawn` with `slot`, `waypoint` with `route`, or `destination` with a unique `number`. The heading is optional. Refresh `object_list` after changing markers.
+
+Simulation tools start from the current mission in memory. They use neutral player input for up to 30 seconds of trace or capture. They cannot verify a complete playthrough. Use `tools/list` to check availability in your build.

@@ -1,18 +1,19 @@
-# Native port status
+# Editor status
 
-The native editor is a preview. The original campaign data belongs in the game installation.
+The editor is a development build. Use a project folder outside the game installation. Keep backups of the BMS and its companion files.
 
-| Area | Available | Remaining |
+| Area | Working today | Still needed |
 | --- | --- | --- |
-| Mission files | BMS v17, installed campaign import, atomic file replacement | Full project migration and recovery across related files |
-| Rendering | Software, OpenGL 3.3 and Vulkan scene rendering | GPU compositing without synchronous readback, lighting and weather controls |
-| Camera | Orbit, pan, zoom, focus, grid, top view, minimap, adjustable horizontal and vertical splits, three bookmarks and a detached camera | Multiple detached panels and saved camera layouts |
-| Objects | Selection, transforms, duplicate, delete, copy, paste, assignments and behavior fields | Cross-mission library, reusable compounds and path placement |
-| Terrain | Ground overlays, detail maps, height brush, water and terrain history | Paint layers and material authoring |
-| Scripting | WAC editing, event triggers, actions and timing | Live breakpoints, watches and objective timeline |
-| Assets | Installed terrain and model preview, BMP and TGA paint, WAV editing | Model import, PBR authoring, animation, voice cues and cinematics |
-| Testing | Solo playtest launch and viewport benchmark | Co-op configuration, mission trace and retail comparison |
-| Workspace | Classic and modern palettes, custom colors, resizable inspector, shortcuts, welcome screen and seven lessons | General panel docking and layout presets |
-| Automation | MCP inspection, PNG capture, object and event edits, terrain, WAC and copy saves | Live GUI session control, simulation and mod packaging |
+| Missions | Campaign import, new missions, BMS v17, player starts, waypoints, destinations, areas | Recovery if a save fails between related files |
+| Scene | Object search, group transforms, reusable compounds and path placement | A shared library across projects |
+| Terrain | Sculpting, smoothing, leveling, tint, three material layers and water level | Weather, sky and lighting controls |
+| Rendering | Software, OpenGL 3.3 and Vulkan | GPU compositing without synchronous readback |
+| Workspace | Resizable inspector, split views, one detached camera, shortcuts, palettes and lessons | Arbitrary panel docking and saved workspaces |
+| Logic | WAC scripts, event editing, actor watches, breakpoints and objective history | Full simulation of every retail event |
+| Art | Installed model preview, OBJ editing, rigid animation, BMP and TGA paint, normal and roughness maps | Skeletal animation, more mesh formats and material assignment |
+| Sound and film | WAV editing, voice export, introductory and victory cameras, mission dialogue | Full in-game sequence review across both campaigns |
+| Projects | Optional local Git checkpoints and non-destructive restore | Dependency management and mod packaging |
+| Testing | Solo launch, editor benchmark, simulation trace and frame capture | Multiplayer playtests and complete campaign runs |
+| MCP | Read-only, private editing and live sessions, screenshots and simulation | Automation for every asset panel and project tool |
 
-Standalone BMS files need matching scene data for textured geometry. Keep the base record, script and land files with the mission. Test on backups. Windows runtime and Wayland integration still need independent checks.
+Local checks cover Linux with synthetic projects and installed campaign files. The Windows build is cross-compiled. Windows runtime and native Wayland still need independent testing. See [Testing](docs/testing.md) to repeat the checks.

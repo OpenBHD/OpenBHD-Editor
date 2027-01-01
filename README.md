@@ -4,7 +4,7 @@
 
 A native C++17 mission editor for *Delta Force: Black Hawk Down* and *Team Sabre*. It runs on Windows and Linux with X11 or Wayland. Choose software, OpenGL or Vulkan rendering from **View**. SDL3 handles windows and input.
 
-![Marka Breakdown in the native editor with the minimap and player start inspector](docs/editor.webp)
+![Marka Breakdown in the native editor with the terrain brush and player start inspector](docs/editor.webp)
 
 **In development.** Work on copies. Some tools from the earlier editor are still missing. See [Port status](STATUS.md).
 
@@ -30,26 +30,32 @@ Place the editor beside the OpenBHD and OpenBHD-Launcher folders to launch from 
 | Paste at the center of the view | Ctrl+Shift+V |
 | Next or previous property | Tab, Shift+Tab |
 | Undo, redo | Ctrl+Z, Ctrl+Y |
-| Edit the saved mission script | Ctrl+E |
+| Edit the mission script | Ctrl+E |
 | Return to the scene | Esc |
 
 Open **Help** for tutorials and keyboard settings. Use **Appearance** to switch palettes or customize colors. See the [editor guide](docs/guide.md) for camera controls, split views and terrain editing.
 
 ## Tools
 
+- **Scene tools** moves groups, stores compounds and places repeated pieces along a path.
+- **Terrain brush** sculpts, smooths and paints the ground.
+- **Mission debugger** pauses on events and tracks actors and objectives.
+- **Cinematics** sets up camera shots, subtitles and voice cues.
+- **Local history** saves optional Git checkpoints and restores copies. See [how to keep versions](docs/guide.md#keep-local-versions).
 - **Events** edits triggers, actions and timing. Apply your changes, then save the mission.
-- **Model viewer** previews a scene model. **Benchmark** measures how quickly the editor draws the scene.
-- **Texture editor** paints uncompressed 24-bit and 32-bit BMP and TGA files.
-- **Sound editor** trims, normalizes and fades 16-bit PCM WAV audio. Both media editors save copies beside the originals.
+- **Model viewer** previews scene models. **Import OBJ** opens a mesh for editing and rigid animation.
+- **Benchmark** measures how quickly the editor draws the scene.
+- **Texture editor** paints BMP and TGA files and generates normal and roughness maps.
+- **Sound editor** trims, normalizes and fades 16-bit PCM WAV audio. See [Textures and dialogue](docs/media.md) for material settings and voice export.
 
-The optional [MCP server](MCP.md) can inspect missions, take screenshots and edit separate copies. Normal launches keep it off.
+The optional [MCP server](MCP.md) can inspect missions, take screenshots and edit separate copies or share a live editor window. Normal launches keep it off.
 
 ## Build on Linux
 
 Clone [OpenBHD](https://github.com/OpenBHD/OpenBHD) beside this checkout. On Ubuntu 26.04 run
 
 ```sh
-sudo apt install curl g++ glslang-tools pkg-config libsdl3-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core
+sudo apt install git curl g++ glslang-tools pkg-config libsdl3-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core
 sh tools/fetch_json.sh deps
 OPENBHD_ENGINE=../OpenBHD JSON_INCLUDE=deps sh build.sh
 sh test.sh
@@ -71,6 +77,8 @@ dist/OpenBHD-Editor.exe "C:/Games/Delta Force Black Hawk Down" BH01
 Vulkan builds require `glslangValidator` on your path. Set `GPU=1` to require it or `GPU=0 OPENGL=0` for software only. Keep the shader files beside the executable.
 
 Omit the JSON download and `JSON_INCLUDE` to build without MCP. Omit `OPENBHD_ENGINE` for a standalone object editor without campaign import.
+
+See [Testing](docs/testing.md) for sanitizer, coverage, fuzz and rendering checks.
 
 ## License
 
