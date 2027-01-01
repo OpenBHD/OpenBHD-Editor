@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](docs/releases/0.2.0.md)
+
+- Open a BHD installation by selecting or dropping the game folder. Reconnect terrain and models without replacing the objects or waypoints in a loose BMS.
+- Create a mission, a map with an optional level building site, or a mod with its own manifest and assets folder.
+- Try Vulkan first, then OpenGL and software. Remember the renderer selected in View.
+- Fix integer arithmetic in drawing and texture handling, clarify the route loop flag and use thread-safe time conversion in local history.
+
 ## [0.1.0](docs/releases/0.1.0.md)
 
 First public preview for Windows and Linux x64.

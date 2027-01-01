@@ -1,6 +1,7 @@
 #include <fstream>
 #include "../src/auxiliary.hpp"
 #include "../src/interface.hpp"
+#include "../src/mod_project.hpp"
 #include <cassert>
 #include <iostream>
 static SDL_Event mouse(uint32_t type, int x, int y, int button = 1) {
@@ -45,11 +46,26 @@ int main(int argc, char **argv) {
       app.event(mouse(SDL_EVENT_MOUSE_BUTTON_UP, x + 24, y + 12, button));
     };
     draw();
-    app.action("New");
     assert(!app.creating);
-    if (argc == 3)
-      app.loadCampaign(argv[2], "BH01");
-    else {
+    if (argc == 3) {
+      app.opened(argv[2]);
+      assert(app.choosing && app.expansion && !app.rememberedGame.empty());
+      draw();
+      app.action("load:BH01");
+      assert(app.hasScene && !app.choosing);
+      auto loose = root / "Loose copy.bms";
+      const auto &bytes = app.doc.bytes();
+      std::ofstream(loose, std::ios::binary)
+          .write(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+      Editor copy;
+      copy.opened(loose.u8string());
+      assert(!copy.hasScene && copy.view.top);
+      copy.opened(argv[2]);
+      assert(copy.hasScene && copy.path == loose && copy.base == "BH01");
+      assert(copy.doc.bytes() == bytes && !copy.dirty() && copy.templates);
+      copy.action("New map");
+      assert(copy.creating && copy.newKind == "New map");
+    } else {
       std::vector<unsigned char> b(616 + 176 * 3 + 20096 + 16);
       b[0] = 'B';
       b[1] = 'M';
@@ -208,8 +224,22 @@ int main(int argc, char **argv) {
       type("HarbourX");
       key(SDLK_BACKSPACE);
       draw();
-      key(SDLK_RETURN);
-      assert(app.doc.title() == "Harbour");
+      const auto prior = app.doc.bytes();
+      std::ofstream(root / "taken.wac") << "existing";
+      for (auto bad : {root / "taken.bms", root / "bad.txt", root / "gone" / "test.bms"}) {
+        bool rejected = false;
+        try {
+          app.finishNew(bad.u8string());
+        } catch (const std::exception &) {
+          rejected = true;
+        }
+        assert(rejected && app.creating && app.doc.bytes() == prior);
+        assert(!fs::exists(bad));
+      }
+      app.finishNew((root / "Harbour").u8string());
+      assert(app.doc.title() == "Harbour" && app.doc.objects().size() == 1);
+      assert(fs::is_regular_file(root / "Harbour.bms.base") && !app.dirty());
+      assert(app.doc.areas() == 0 && !fs::exists(root / "Harbour.wac"));
       app.action("4 player starts");
       assert(app.doc.starts().size() == 4);
       app.action("Solo start");
@@ -292,6 +322,35 @@ int main(int argc, char **argv) {
     assert(app.save());
     app.opened(file.u8string());
     assert(app.doc.starts().size() == 4);
+    if (argc == 3) {
+      app.action("New map");
+      assert(app.creating && app.levelSite);
+      type("Outpost");
+      draw();
+      app.finishNew((root / "Outpost.bms").u8string());
+      assert(!app.dirty() && app.paint.visible());
+      assert(app.doc.objects().size() == 1 && app.doc.starts().size() == 1);
+      const auto spawn = app.doc.objects().front();
+      assert(spawn.z > app.view.water);
+      app.opened((root / "Outpost.bms").u8string());
+      assert(app.hasScene && app.base == "TS03");
+      for (int offset : {-40, 0, 40})
+        assert(std::abs(app.view.ground(spawn.x + offset, spawn.y) - spawn.z) < .01);
+      if (modding::available()) {
+        const auto folder = root / "Mod";
+        fs::create_directory(folder);
+        app.action("New mod");
+        assert(app.creating);
+        type("HarbourMod");
+        draw();
+        app.finishNew((folder / "HarbourMod.bms").u8string());
+        assert(app.modManager.visible() && !app.dirty());
+        assert(fs::is_directory(folder / "assets"));
+        assert(fs::is_regular_file(folder / "HarbourMod.mod.json"));
+        assert(modding::load(app.path).enabled && app.doc.objects().size() == 1);
+        draw();
+      }
+    }
   }
   SDL_Quit();
   std::cout << "Editor commands, selection, layout, panels, cameras and save "

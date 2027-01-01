@@ -222,7 +222,7 @@ void Document::routeSettings(size_t index, int radius, bool loop) {
     auto b = bytes();
     put(b, state.first + stride * index + 28, radius, 2);
     auto offset = state.first + stride * objects().size() + route * 136;
-    b[offset] = (b[offset] & 0xfe) | unsigned(!loop);
+    b[offset] = (b[offset] & 0xfe) | (loop ? 0u : 1u);
     commit(std::move(b));
 }
 

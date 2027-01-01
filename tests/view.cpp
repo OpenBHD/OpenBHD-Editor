@@ -67,6 +67,8 @@ int main(int argc, char **argv) {
     v.draw(canvas, 10, 10, 700, 460, d, -1);
     assert(canvas.pixels.front() == 0xff000000 && v.pick(0, 0) == -1);
     cameraChecks(canvas, d);
+    editor::Document library;
+    assert(importLooseScene({}, d, library, v).empty());
     if (argc == 1)
         return 0;
     for (auto code : {"BH01", "TS03"}) {
@@ -77,6 +79,31 @@ int main(int argc, char **argv) {
                                [](const auto &o) { return o.type == 6001; });
         if (it == objects.end())
             return 1;
+        auto raw = d.bytes();
+        View loose;
+        assert(importLooseScene(argv[1], d, library, loose) == code);
+        assert(library.bytes() == raw && d.bytes() == raw && loose.groundMaterial);
+        assert(v.ground(it->x, it->y) == loose.ground(it->x, it->y));
+        assert(v.groundColor(int(it->x), int(it->y)) ==
+               loose.groundColor(int(it->x), int(it->y)));
+        assert(v.water == loose.water);
+
+        // A custom title and case changes in the terrain key are legal.
+        editor::Document edited;
+        raw[4] = '!';
+        for (size_t i = 68; i < 84 && raw[i]; ++i)
+            if (raw[i] >= 'a' && raw[i] <= 'z')
+                raw[i] -= 'a' - 'A';
+        edited.loadBytes(raw);
+        assert(importLooseScene(argv[1], edited, library, loose) == code);
+        assert(edited.bytes() == raw && library.bytes() == d.bytes());
+
+        // An unknown terrain must leave an already open scene untouched.
+        raw[68] = '?';
+        edited.loadBytes(raw);
+        loose.x = 23;
+        assert(importLooseScene(argv[1], edited, library, loose).empty());
+        assert(loose.x == 23 && library.bytes() == d.bytes());
         v.focus(it->x, it->y, it->z);
         for (bool top : {false, true}) {
             v.top = top;

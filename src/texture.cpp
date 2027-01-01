@@ -84,7 +84,7 @@ void TexturePanel::decode() {
     hasAlpha = alpha == 8;
   }
   require(width > 0 && width <= 4096 && height > 0 && height <= 4096);
-  stride = width * bpp;
+  stride = size_t(width) * bpp;
   if (bmp)
     stride = (stride + 3) & ~size_t(3);
   if (offset > b.size() || height * stride > b.size() - offset)
@@ -94,7 +94,7 @@ void TexturePanel::decode() {
 }
 size_t TexturePanel::address(int x, int y) const {
   return offset + (top ? y : height - 1 - y) * stride +
-         (right ? width - 1 - x : x) * bpp;
+         size_t(right ? width - 1 - x : x) * bpp;
 }
 uint32_t TexturePanel::read(int x, int y) const {
   auto at = address(x, y);

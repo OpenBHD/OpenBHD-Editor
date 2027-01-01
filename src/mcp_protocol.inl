@@ -38,7 +38,7 @@ struct Protocol {
                     reply["result"] = {
                         {"protocolVersion", "2025-06-18"},
                         {"capabilities", {{"tools", Json::object()}}},
-                        {"serverInfo", {{"name", "openbhd-editor"}, {"version", "0.1.0"}}}};
+                        {"serverInfo", {{"name", "openbhd-editor"}, {"version", "0.2.0"}}}};
                 } else if (method == "ping")
                     reply["result"] = Json::object();
                 else if (!started)

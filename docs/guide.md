@@ -9,7 +9,7 @@ Start the editor without a filename to see the welcome window. Choose **Navigate
 3. Press **Ctrl+Shift+S**. Give the copy a new name in a writable project folder.
 4. Keep the BMS, its `.bms.base` record, the WAC and any `.land` file together. The base record identifies the installed campaign map. The editor remembers the game folder on this computer.
 
-If terrain is missing after moving a project, open that campaign from your installation once, then reopen the copy. A loose BMS without a base record or scene cache opens in object view.
+Drop a BMS file into the editor or press **Ctrl+O**. The editor looks up its terrain and models in the installed game. Your file supplies the objects, routes and events. If you see only markers, choose **Select BHD folder** in the viewport and select the folder with `resource.pff` and `localres.pff`. You can also drop that folder into the window. Unmatched custom terrain stays in marker view.
 
 ## Recover from a file error
 
@@ -79,13 +79,21 @@ Use the plus and minus controls to adjust the visible grid and snapping interval
 
 ## Performance
 
-Choose a renderer in **View**. The status bar shows FPS during continuous redraws, resident memory in MiB and the active renderer. It sleeps between interactions, so the FPS field can show two dashes. The renderer label reports fallback to software. OpenGL needs a 3.3 core context. Vulkan uses SDL GPU. Both return pixels, depth and selection data to the editor. If a graphics driver fails, restart in software mode.
+**View** opens the renderer choices. **Auto renderer** tries Vulkan first, then OpenGL 3.3, then software. Choose a specific renderer to keep that choice between sessions. The status bar shows which renderer is in use, memory in MiB and FPS during continuous redraws. Two dashes mean the editor is idle.
+
+If a driver prevents startup, launch the AppImage once with `OPENBHD_GPU=0 ./OpenBHD-Editor-x86_64.AppImage`. Choose **Software** in **View** to keep it, or select **Auto renderer** to try the GPU again after updating the driver.
 
 Choose **Tools > Benchmark**. Compare an editor camera orbit or a short simulated mission against a saved baseline. See [frame timings](atlas.md#measure-performance) for the graphs and CSV export.
 
 ## Build a mission
 
-Open a campaign map, then choose **File** and **New**. Enter a title. The new mission keeps that map and one start. The original objects remain available in **Library**. Choose **Mission** and set the number of player starts. Check each position for walls, steep ground and water. Extra starts alone do not make a single-player script work in co-op.
+In **File**, choose **New mission**, **New map** or **New mod**. Pick the terrain from the installed campaigns or use **Change terrain** to switch. Enter a title of up to 31 Latin-1 characters. Choose **Save as** and enter a new BMS name in a writable project folder.
+
+- **New mission** starts with one grounded player and no other actors, events or script.
+- **New map** opens the terrain brush. Keep the original ground or level a 96 m square around the start. The editor saves changes in a `.land` overlay. Classic cannot load the overlay.
+- **New mod** opens Mod manager with an `assets` directory and a `.mod.json` manifest. Choose replacements from the base map library.
+
+The original objects remain available in **Library**. Choose **Mission** and set the number of player starts. Check each position for walls, steep ground and water. Extra starts alone do not make a single-player script work in co-op.
 
 Select a group and open **Scene tools**. Adjust its position or heading together. To reuse a building compound, give the selection a name and choose **Store**. Choose **Place** to stamp a copy. Save the mission to keep the library in the companion `.compounds` file.
 

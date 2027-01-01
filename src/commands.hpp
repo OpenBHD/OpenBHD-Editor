@@ -11,7 +11,7 @@ struct Section {
 inline const Section sections[] = {
     {"File",
      SDLK_F,
-     {"New", "Open", "Campaign", "", "Save", "Save as", "Local history", "",
+     {"New mission", "New map", "New mod", "", "Open", "Campaign", "Select BHD folder", "", "Save", "Save as", "Local history", "",
       "Play in viewport", "Play fullscreen", "Playtest", "", "Exit"}},
     {"Edit",
      SDLK_E,
@@ -34,6 +34,7 @@ inline const Section sections[] = {
          "People",
          "",
          "Toggle side panel",
+         "Auto renderer",
          "Software",
 #ifdef OPENBHD_GL
          "OpenGL",

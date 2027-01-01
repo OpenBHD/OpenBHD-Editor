@@ -97,10 +97,10 @@ void View::loadStream(std::istream &file) {
     check(std::isfinite(sea) && std::abs(sea) < 10000);
     int images = number(), count = number();
     check(images >= 0 && images <= 1024 && count >= 0 && count <= 8192);
-    array(a.sectors, a.side * a.side);
+    array(a.sectors, size_t(a.side) * a.side);
     array(a.heights, cells);
     array(a.colors, cells);
-    array(a.atlas, images * 16384);
+    array(a.atlas, size_t(images) * 16384);
     for (auto &c : a.atlas)
         c = (c & 0xff00ff00) | ((c >> 16) & 255) | ((c & 255) << 16);
     int budget = 8000000;
@@ -288,7 +288,8 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
 #ifdef OPENBHD_GPU
     GpuScene gpu(w,h,top,m.dist,grid||!data,period,step,wire,selected,data,
                  data?&data->atlas:nullptr,data?data->detailScale:0.f);
-    if(backend==preview::Backend::Vulkan&&!gpu.active())backend=preview::Backend::Software;
+    if (backend == preview::Backend::Vulkan && !gpu.active())
+        backend = preview::tryOpenGL() ? preview::Backend::OpenGL : preview::Backend::Software;
 #endif
 #ifdef OPENBHD_GL
     GlScene gl(w,h,top,m.dist,grid||!data,period,step,wire,selected,data,
@@ -582,7 +583,14 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
 #ifdef OPENBHD_GL
     if(backend==preview::Backend::OpenGL)ok=gl.finish(out,left,upper,depth,ids);
 #endif
-    if(!ok){backend=preview::Backend::Software;drawScene();}
+    if (!ok) {
+        // Submission failed after building Vulkan geometry. Rebuild once
+        // with the GL pass, including fresh depth and object ID buffers.
+        if (backend == preview::Backend::Vulkan && preview::tryOpenGL())
+            return render(out, l, t, width, height, doc, selected);
+        backend = preview::Backend::Software;
+        drawScene();
+    }
 #endif
     // The software and GPU paths now share linear camera depth and object IDs.
     if (!top && atmosphere)

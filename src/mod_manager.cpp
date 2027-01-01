@@ -150,6 +150,13 @@ struct ModManager::State {
 #endif
           && used.insert(o.type).second)
         names[o.type] = editor::modelName(o);
+#ifdef OPENBHD_ENGINE
+    // A fresh project only contains a spawn marker. Offer the terrain's
+    // library without reporting those types as already placed.
+    for (const auto &o : app.librarySource().objects())
+      if (o.type > 0 && o.partition != 2 && catalog.count(o.type))
+        names.emplace(o.type, editor::modelName(o));
+#endif
     for (auto &b : config.overrides)
       names.emplace(b.type, "Unused");
     for (auto &[id, label] : names)

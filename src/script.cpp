@@ -189,10 +189,11 @@ void Script::event(const SDL_Event &e) {
 void Script::draw(Canvas &c) {
   auto p = colors[std::clamp(theme, 0, 4)];
   auto box = [&](int x, int y, int w, int h, uint32_t color) {
-    if (x >= c.w)
+    const int left = std::max(0, x), right = std::min(c.w, x + w);
+    if (left >= right)
       return;
-    for (int r = y; r < std::min(c.h, y + h); ++r)
-      std::fill_n(c.pixels.begin() + r * c.w + x, std::min(w, c.w - x), color);
+    for (int r = std::max(0, y); r < std::min(c.h, y + h); ++r)
+      std::fill_n(c.pixels.begin() + size_t(r) * c.w + left, right - left, color);
   };
   rows = size_t(std::max(1, (c.h - 70) / 19));
   cols = size_t(std::max(1, (c.w - 75) / 9));

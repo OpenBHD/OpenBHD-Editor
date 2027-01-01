@@ -8,10 +8,15 @@
 namespace {
 string stamp(int64_t timestamp) {
   auto when = static_cast<std::time_t>(timestamp);
-  auto time = std::localtime(&when);
+  std::tm local{};
+#ifdef _WIN32
+  if (localtime_s(&local, &when) != 0)
+#else
+  if (!localtime_r(&when, &local))
+#endif
+    return {};
   char label[48] = {};
-  if (time)
-    std::strftime(label, sizeof label, "%Y-%m-%d  %H:%M", time);
+  std::strftime(label, sizeof label, "%Y-%m-%d  %H:%M", &local);
   return label;
 }
 bool assetFile(const fs::path &file) {

@@ -17,7 +17,8 @@ using Mesh = std::vector<Triangle>;
 using Image = std::shared_ptr<const Bytes>;
 
 static void exportScene(std::ostream &out, const fs::path &root, const std::string &code,
-                        const std::set<int> &extras, GroundTiles *tiles = nullptr, Terrain *detail = nullptr) {
+                        const std::set<int> &extras, GroundTiles *tiles = nullptr, Terrain *detail = nullptr,
+                        const int *waterLevel = nullptr) {
     auto write = [&](auto value) {
         static_assert(sizeof(value) == 4);
         out.write(reinterpret_cast<const char *>(&value), 4);
@@ -28,6 +29,7 @@ static void exportScene(std::ostream &out, const fs::path &root, const std::stri
                       values.size() * sizeof(values[0]));
     };
     Mission m = load(root, code);
+    if (waterLevel) m.waterLevel = *waterLevel;
 #ifndef OPENBHD_ENGINE
     m.waterLevel = 0; // Stream consumers may apply the document waterline after loading.
 #endif

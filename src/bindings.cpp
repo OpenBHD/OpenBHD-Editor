@@ -249,8 +249,8 @@ void Bindings::draw(Canvas &c, const Palette &p) {
   const int bottom = y + h;
   auto rect = [&](int a, int b, int width, int height, uint32_t color) {
     for (int j = std::max(b, 0); j < std::min(b + height, c.h); ++j)
-      std::fill(c.pixels.begin() + j * c.w + std::clamp(a, 0, c.w),
-                c.pixels.begin() + j * c.w + std::clamp(a + width, 0, c.w), color);
+      std::fill(c.pixels.begin() + size_t(j) * c.w + std::clamp(a, 0, c.w),
+                c.pixels.begin() + size_t(j) * c.w + std::clamp(a + width, 0, c.w), color);
   };
   auto button = [&](int left, int top, int width, string text, int id,
                     bool active = false, bool enabled = true) {

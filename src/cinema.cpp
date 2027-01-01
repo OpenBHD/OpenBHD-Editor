@@ -592,8 +592,8 @@ void Cinema::draw(Canvas &c, const Palette &p, View &,
   int x = viewLeft + 12, w = c.w - x - 12;
   auto box = [&](int x, int y, int w, int h, uint32_t color) {
     for (int j = std::max(0, y); j < std::min(c.h, y + h); ++j)
-      std::fill(c.pixels.begin() + j * c.w + std::clamp(x, 0, c.w),
-                c.pixels.begin() + j * c.w + std::clamp(x + w, 0, c.w), color);
+      std::fill(c.pixels.begin() + size_t(j) * c.w + std::clamp(x, 0, c.w),
+                c.pixels.begin() + size_t(j) * c.w + std::clamp(x + w, 0, c.w), color);
   };
   auto label = [&](int x, int y, int width, string value, uint32_t color) {
     while (!value.empty() && c.width(value) > width) {

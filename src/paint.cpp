@@ -62,7 +62,7 @@ void Paint::preset(View &v, int index) {
         return seed / 4294967296. - .5;
     };
     auto noise = [&](int size) {
-        std::vector<float> grid(size * size);
+        std::vector<float> grid(size_t(size) * size);
         for (auto &a : grid)
             a = float(random());
         return [grid = std::move(grid), size](int x, int y) {

@@ -8,6 +8,7 @@ for stage in vert frag; do
 done
 cp src/glscene.vert src/gpu.frag "$tmp/"
 export SDL_VIDEO_DRIVER=offscreen
+unset OPENBHD_GPU OPENBHD_GL
 cxx=${CXX:-g++}
 for api in GPU GL; do
     "$cxx" -std=c++17 -O2 "-DOPENBHD_$api" tests/gpu.cpp src/gpu.cpp src/glscene.cpp $(pkg-config --cflags --libs sdl3) -o "$tmp/test-$api"
@@ -26,3 +27,20 @@ else
     compile_render
 fi
 "$tmp/render" "$@"
+# Force actual startup failures beside the executable, from an unrelated cwd.
+(
+    cd /
+    "$tmp/render" --startup "$tmp" Vulkan
+    echo Software > "$tmp/renderer.txt"
+    "$tmp/render" --startup "$tmp" Software
+    OPENBHD_GL=1 "$tmp/render" --startup "$tmp" OpenGL
+    echo OpenGL > "$tmp/renderer.txt"
+    "$tmp/render" --startup "$tmp" OpenGL
+    echo corrupt > "$tmp/renderer.txt"
+    "$tmp/render" --startup "$tmp" Vulkan
+    echo "Auto renderer" > "$tmp/renderer.txt"
+    mv "$tmp/gpu.vert.spv" "$tmp/missing.spv"
+    "$tmp/render" --startup "$tmp" OpenGL
+    mv "$tmp/glscene.vert" "$tmp/missing.vert"
+    "$tmp/render" --startup "$tmp" Software
+)

@@ -113,10 +113,24 @@ void Editor::draw(Canvas &canvas) {
     view.draw(canvas, viewportLeft(), bar, viewportRight() - viewportLeft(), bottom - bar, doc, sel);
   else {
     int cx = (viewportLeft() + viewportRight()) / 2;
-    label(cx - 85, height / 2 - 60, "OpenBHD Mission Editor", p.text, true);
-    button(cx - 90, height / 2 - 20, 180, 34, "Open mission...", "Open", true);
-    button(cx - 90, height / 2 + 22, 180, 34, "Open campaign...", "Campaign");
-    label(cx - 115, height / 2 + 70, "Drop a BMS file here or press Ctrl+O", p.muted);
+    int x = cx - 213, y = (bar + bottom) / 2 - 114;
+    label(x, y, "Open", p.accent, true);
+    label(x + 224, y, "Create", p.accent, true);
+    button(x, y + 30, 202, 36, "Select BHD folder...", "Select BHD folder", game.empty());
+    button(x, y + 72, 202, 36, "Campaign missions", "Campaign", !game.empty());
+    button(x, y + 114, 202, 36, "Open BMS...", "Open");
+    int row = 0;
+    for (string item : {"New mission", "New map", "New mod"})
+      button(x + 224, y + 30 + 42 * row++, 202, 36, item, item);
+    rect(x, y + 170, 426, 1, p.line);
+    label(x, y + 185, game.empty() ? "Select the folder containing resource.pff and localres.pff."
+                                    : game.u8string(), p.muted, false, 426);
+    label(x, y + 210, "You can also drop a game folder or BMS file here.", p.muted);
+  }
+  if (loaded() && !hasScene) {
+    int left = viewportLeft() + 10;
+    button(left, bar + 10, 190, 31, "Select BHD folder...", "Select BHD folder", true);
+    label(left + 202, bar + 18, "Markers only", p.text, true);
   }
   if (boxing) {
     int ex = std::clamp(mx, viewportLeft(), viewportRight() - 1);
@@ -180,9 +194,17 @@ void Editor::draw(Canvas &canvas) {
 
 void Editor::campaigns() {
   rect(0, 0, width, height, p.base);
-  const int x = width / 2 - 410, y = height / 2 - 300;
-  label(x, y, "Black Hawk Down", p.accent, true);
-  label(x + 425, y, "Team Sabre", p.accent, true);
+  constexpr int column = 398, gap = 24, total = 2 * column + gap;
+  const int row = std::clamp((height - 136) / 17, 28, 32);
+  const int x = (width - total) / 2, y = (height - (17 * row + 116)) / 2;
+  const bool creatingProject = pickerKind.rfind("New", 0) == 0;
+  drawIcon(*c, creatingProject ? pickerKind : "Campaign", x, y + 3, p.accent);
+  label(x + 24, y + 3, creatingProject ? pickerKind + "    Choose terrain" : "Open campaign mission",
+        p.text, true);
+  rect(x, y + 29, total, 1, p.line);
+  label(x, y + 40, "Black Hawk Down", p.accent, true);
+  label(x + column + gap, y + 40, expansion ? "Team Sabre" : "Team Sabre is not installed",
+        p.accent, true);
   static const char *items[] = {
       "BH00    Weapons Range South",
       "BH01    Marka Breakdown",
@@ -213,13 +235,27 @@ void Editor::campaigns() {
       "TS10    Gachsaran Oil Field",
       "TS11    Rebel Mountain Stronghold",
   };
-  int i = 0;
-  for (string item : items) {
-    button(x + (i >= 17 ? 425 : 0), y + 30 + 31 * (i >= 17 ? i - 17 : i), 395, 29, item,
-           "load:" + item.substr(0, 4));
-    ++i;
+  for (int i = 0; i < (expansion ? 28 : 17); ++i) {
+    const string item = items[i];
+    const int left = x + (i >= 17 ? column + gap : 0);
+    const int top = y + 64 + row * (i >= 17 ? i - 17 : i);
+    const int baseline = top + (row - 19) / 2;
+    const bool hot = mx >= left && mx < left + column && my >= top && my < top + row - 3;
+    button(left, top, column, row - 3, "", "load:" + item.substr(0, 4), hot);
+    label(left + 12, baseline, item.substr(0, 4), hot ? p.accent : p.muted, true);
+    rect(left + 66, top + 5, 1, row - 13, p.line);
+    label(left + 80, baseline, item.substr(8), p.text, false, column - 88);
   }
-  button(x + 425, y + 526, 395, 30, "Cancel", "Cancel");
+  const int footer = y + 64 + 17 * row;
+  rect(x, footer + 9, total, 1, p.line);
+  auto dir = pendingGame.filename();
+  if (dir.empty() || dir == ".")
+    dir = pendingGame.parent_path().filename();
+  label(x, footer + 26, "Game folder", p.muted);
+  label(x + 100, footer + 26, dir.u8string(), p.text, false, total - 440);
+  button(x + total - 322, footer + 19, 200, 30, "Change BHD folder...", "Select BHD folder");
+  hits.back().click = [] { requestCampaign(); };
+  button(x + total - 112, footer + 19, 112, 30, "Cancel", "Cancel");
   hits.back().click = [this] { choosing = false; };
 }
 
@@ -234,7 +270,7 @@ void Editor::toolbar() {
                   (s == "Wireframe" && view.wire) || (s == "Markers" && view.markers) ||
                   (s == "Minimap" && view.minimap) || (s == "Grid" && view.grid) ||
                   (s == "Dual cameras" && view.split && view.dual) || (s == "Route lines" && view.routeLines) || (s == "Snap" && snap) || (s == "Split view" && view.split);
-    bool independent = s == "Open" || s == "Campaign" || s == "Controls" ||
+    bool independent = s == "New" || s == "Open" || s == "Campaign" || s == "Controls" ||
                        s == "New model" || s == "Import model" || s == "Command palette" || s == "New texture" || s == "Animation editor" ||
                        s == "Sound editor" || s == "Texture editor" || s == "Tutorials";
     bool enabled = independent ||

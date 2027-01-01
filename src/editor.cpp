@@ -84,8 +84,64 @@ void Editor::reset() {
   loadBookmarks();
   focus();
 }
+namespace {
+bool installed(const fs::path &dir) {
+  std::error_code ec;
+  return !dir.empty() && fs::is_regular_file(dir / "resource.pff", ec) &&
+         fs::is_regular_file(dir / "localres.pff", ec);
+}
+}
+
+void Editor::beginPicker(const string &kind) {
+  if (dirty())
+    throw std::runtime_error("Save the current project before changing terrain.");
+  pickerKind = kind;
+  if (installed(game))
+    campaignFolder(game.u8string());
+  else
+    requestCampaign();
+}
+
+void Editor::campaignFolder(const string &s) {
+  menu = -1;
+  auto folder = fs::weakly_canonical(fs::absolute(fs::u8path(s)));
+  if (!installed(folder))
+    throw std::runtime_error("Select the Black Hawk Down folder containing resource.pff and localres.pff.");
+  // Selecting a folder should also work when the user cancels the campaign
+  // list and opens a separate BMS instead. Never rebind an active project.
+  if (!loaded()) {
+    game = folder;
+    if (!prefs.empty() && !liveMcp && game != rememberedGame) {
+      try {
+        writeAtomic(prefs.parent_path() / "campaign-root.txt", game.u8string());
+        rememberedGame = game;
+      } catch (const std::exception &ex) {
+        notice = string("Game folder selected for this session only. ") + ex.what();
+      }
+    }
+  }
+  if (pickerKind == "Attach" && !path.empty() && !hasScene) {
+    auto previous = game;
+    game = folder;
+    try {
+      opened(path.u8string());
+    } catch (...) {
+      game = previous;
+      throw;
+    }
+    return;
+  }
+  pendingGame = folder;
+  expansion = fs::is_regular_file(folder / "EXP1.PFF");
+  choosing = true;
+}
+
 void Editor::opened(const string &s) {
   auto file = fs::u8path(s);
+  if (fs::is_directory(file)) {
+    pickerKind = loaded() && !hasScene ? "Attach" : "Campaign";
+    return campaignFolder(s);
+  }
   editor::Document next;
   std::unique_ptr<editor::Document> assets;
   next.load(file);
@@ -95,6 +151,14 @@ void Editor::opened(const string &s) {
   bool found = fs::is_regular_file(cache);
   if (found)
     scene.load(cache);
+  auto root = game;
+  auto parent = fs::absolute(file).parent_path();
+  // A loose mission may live in the game folder or a nested mod folder.
+  for (int level = 0; !installed(root) && level < 3; ++level) {
+    if (installed(parent))
+      root = parent;
+    parent = parent.parent_path();
+  }
   string code;
   {
     auto meta = file;
@@ -110,10 +174,18 @@ void Editor::opened(const string &s) {
       if (code.find_first_not_of("0123456789", 2) != string::npos ||
           (code.substr(0, 2) != "BH" && code.substr(0, 2) != "TS"))
         throw std::runtime_error("Invalid campaign base record");
-      if (!found && !game.empty())
-        found = importCampaign(game, code, original, scene);
+      if (!found && installed(root))
+        found = importCampaign(root, code, original, scene);
       if (!original.bytes().empty())
         assets = std::make_unique<editor::Document>(std::move(original));
+    }
+  }
+  if (!found && code.empty() && installed(root)) {
+    editor::Document library;
+    code = importLooseScene(root, next, library, scene);
+    if (!code.empty()) {
+      assets = std::make_unique<editor::Document>(std::move(library));
+      found = true;
     }
   }
   scene.loadLand(file);
@@ -133,10 +205,17 @@ void Editor::opened(const string &s) {
   source = path.filename().u8string();
   base = code;
   hasScene = found;
+  if (found && !code.empty())
+    game = root;
   reset();
   title();
-  if (!found)
-    notice = "Object view   |   No terrain cache for this mission";
+  if (!found) {
+    view.top = view.markers = view.routeLines = true;
+    view.show[2] = true;
+    view.distance = 180;
+    notice = installed(root) ? "Terrain not found in this installation. Showing mission markers."
+                             : "Select your BHD folder to load terrain and models.";
+  }
 }
 bool Editor::savedAs(const string &s) {
   auto file = fs::u8path(s);
@@ -266,8 +345,17 @@ void Editor::action(string s) {
     }
     ++i;
   }
-  if (s == "Vulkan" || s == "OpenGL" || s == "Software")
-    return preview::change(s);
+  if (preview::valid(s)) {
+    preview::change(s);
+    if (!prefs.empty()) {
+      try {
+        writeAtomic(prefs.parent_path() / "renderer.txt", s);
+      } catch (const std::exception &ex) {
+        notice = string("Renderer changed for this session only. ") + ex.what();
+      }
+    }
+    return;
+  }
   if (s == "Customize...") {
     appearance.open(theme, savedPalette, prefs);
     return;
@@ -292,26 +380,27 @@ void Editor::action(string s) {
     return requestModel(false);
   if (s == "Sound editor" || s == "Texture editor")
     return requestMedia(s == "Sound editor");
-  if (s == "Campaign")
+  if (s == "Select BHD folder") {
+    pickerKind = "Attach";
     return requestCampaign();
+  }
+  if (s == "Campaign") {
+    if (dirty()) {
+      pickerKind = s;
+      return requestCampaign();
+    }
+    return beginPicker(s);
+  }
   if (s.rfind("load:", 0) == 0) {
+    auto kind = pickerKind;
     loadCampaign(pendingGame, s.substr(5));
     title();
+    if (kind.rfind("New", 0) == 0)
+      startNew(kind);
     return;
   }
-  if (s == "New") {
-    if (!templates) {
-      notice = "Open a campaign map to choose the terrain first.";
-      return;
-    }
-    if (dirty()) {
-      notice = "Save your current mission before starting a new one.";
-      return;
-    }
-    newTitle.clear();
-    creating = true;
-    return;
-  }
+  if (s == "New" || s == "New mission" || s == "New map" || s == "New mod")
+    return startNew(s);
   if (s == "Open")
     return requestOpen();
   if (s == "Exit")
@@ -784,6 +873,10 @@ void Editor::event(const SDL_Event &e) {
     return;
   }
   if (choosing) {
+    if (e.type == SDL_EVENT_MOUSE_MOTION) {
+      mx = int(e.motion.x);
+      my = int(e.motion.y);
+    }
     if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
       choosing = false;
     if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
