@@ -294,7 +294,7 @@ void Simulation::advanceEnd(double seconds) {
   Scope scope(&s);
   if (!s.endAge && session.scene.missionEvents().result != bhd::EventRuntime::Result::BlueWin) {
     try {
-      s.failure.emplace(s.archive.parent_path(), false);
+      s.failure.emplace(s.archive.parent_path(), false, !session.player.alive);
     } catch (const std::runtime_error &) {
       // An incomplete installation can still show the final game frame.
     }
@@ -358,8 +358,10 @@ void Simulation::render(std::vector<uint32_t> &pixels, int width, int height, Re
     implState.equipped = gun.profile.primary;
   }
   pixels.resize(size_t(width) * height);
-  if (implState.failure && implState.endAge >= implState.failure->reveal()) {
-    implState.failure->draw(pixels.data(), width, height, {}, implState.endAge);
+  if (implState.failure && (!player.alive || implState.endAge >= implState.failure->reveal())) {
+    if (!implState.failure->closing(scene, terrain, implState.map, implState.endAge,
+                                    width, height, pixels.data(), &player))
+      implState.failure->draw(pixels.data(), width, height, {}, implState.endAge);
     for (auto &pixel : pixels) pixel |= 0xff000000;
     if (timing) *timing = {};
     return;
