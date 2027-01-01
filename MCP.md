@@ -97,6 +97,17 @@ Use `marker_place` with coordinates `x`, `y`, `z` in metres. Supply a `kind` of 
 
 Simulation tools start from the current mission in memory. They use neutral player input for up to 30 seconds of trace or capture. They cannot verify a complete playthrough. Use `tools/list` to check availability in your build.
 
+## Compare two camera angles
+
+In a live session, call `viewport_layout` without arguments to read the current arrangement. Use `{"mode":"dual","percent":50}` to split the scene. Select `map` for a linked overview or `single` to hide the second pane.
+
+- Call `viewport_camera` with `{"pane":"second","yaw":90,"pitch":30}` to turn Camera B. Omit `pane` for the main camera.
+- Use `viewport_capture` with `{"pane":"second"}` for a single PNG. Use `editor_capture` only when you need both panes and the controls.
+- Send `{"swap":true}` to `viewport_layout` to exchange camera positions. Use `reverse` to exchange pane order and `horizontal` to stack the views. The first pane takes 10 to 90 percent.
+- For the minimap, set `minimap` to true, `size` to 96 through 360 pixels and `corner` to 0 through 3, clockwise from the top right.
+
+A second camera request needs an open dual view. If the editor is busy, wait until the current tool or drag finishes. Camera moves leave the mission unchanged. Supplying an object index also selects it.
+
 ## Mission checks and mod packages
 
 Read `mission_inspect` before changing settings. Use `mission_settings` with just the fields you want to change, for example `{"starts":2,"saveLimit":3}`. Run `mission_validate` to find start and route problems. A clean result still needs a playtest.

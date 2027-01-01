@@ -98,6 +98,7 @@ const std::map<string, editor::Property> fields = {
 #include "assets_mcp.inl"
 void check(bool);
 #include "mod_mcp.inl"
+#include "viewport_mcp.inl"
 Json tools(bool edit, bool live) {
     Json result = Json::array();
     bool writing = false;
@@ -165,21 +166,7 @@ Json tools(bool edit, bool live) {
         {{"x", pos}, {"y", pos}}, {"x", "y"});
     add("mission_validate", "Check starts, serials and missing patrol routes. No simulation.", Json::object());
     add("viewport_focus", "Select and focus by index or unique ssn.", target);
-    add("viewport_camera", "Adjust this session's camera. Select an object by index.",
-        {{"index", idx},
-         {"x", pos},
-         {"y", pos},
-         {"z", pos},
-         {"yaw", angle},
-         {"pitch", number(4, 85, "number")},
-         {"distance", number(3, 500, "number")},
-         {"top", {{"type", "boolean"}}}});
-#if SDL_VERSION_ATLEAST(3, 4, 0)
-    if (live)
-        add("editor_capture", "Capture the last displayed editor frame, including its controls.",
-            Json::object());
-    add("viewport_capture", "Render the session camera as a 960 by 540 PNG.", Json::object());
-#endif
+    viewportTools(add, number, live, idx, pos, angle);
     if (edit) {
         if (!live) {assetTools(add,number,writing);modTools(add,number,writing);}
         writing = true;
@@ -727,28 +714,31 @@ struct Session {
                       {"repeatedSerials", report.repeated}, {"missingRoutes",report.missingRoutes},
                       {"overlappingStarts",report.overlapping},{"warnings",report.warnings},
                       {"simulationTested", false}};
+        } else if (name == "viewport_layout") {
+            result = viewportLayout(app,args);
         } else if (name == "viewport_camera" || name == "viewport_focus") {
+            auto &cam = sessionCamera(view,args);
             if (args.contains("index") || name == "viewport_focus") {
                 auto i = index(args);
                 auto &o = objects.at(i);
                 selected = int(i);
-                view.focus(o.x, o.y, o.z);
+                cam.focus(o.x, o.y, o.z);
             }
-            view.focus(args.value("x", view.x), args.value("y", view.y), args.value("z", view.z));
-            view.top = args.value("top", view.top);
-            view.yaw = args.value("yaw", view.yaw);
-            view.pitch = args.value("pitch", view.pitch);
-            view.distance = args.value("distance", view.distance);
-            result = {{"index", selected},   {"x", view.x},
-                      {"y", view.y},         {"z", view.z},
-                      {"top", view.top},     {"yaw", view.yaw},
-                      {"pitch", view.pitch}, {"distance", view.distance}};
+            cam.focus(args.value("x", cam.x), args.value("y", cam.y), args.value("z", cam.z));
+            cam.top = args.value("top", cam.top);
+            cam.yaw = args.value("yaw", cam.yaw);
+            cam.pitch = args.value("pitch", cam.pitch);
+            cam.distance = args.value("distance", cam.distance);
+            result = {{"index", selected},   {"x", cam.x},
+                      {"y", cam.y},         {"z", cam.z},
+                      {"top", cam.top},     {"yaw", cam.yaw},
+                      {"pitch", cam.pitch}, {"distance", cam.distance}};
         }
 #if SDL_VERSION_ATLEAST(3, 4, 0)
         else if (name == "viewport_capture") {
             Canvas c{960, 540, std::vector<uint32_t>(960 * 540)};
             // A shallow scene clone keeps editor picking and viewport dimensions intact.
-            View preview = view;
+            View preview = sessionCamera(view,args);
             preview.split = false;
             if(!app.liveMcp && !doc.environment().empty())
                 WeatherPanel::preview(preview,game,doc.environment(),doc.fogDistance());

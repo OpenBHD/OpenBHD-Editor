@@ -27,6 +27,8 @@ Press **F7** to try your current edits or **Shift+F7** to start fullscreen. Clic
 
 The embedded simulation is silent and single-player. See [playtest controls](docs/guide.md#playtest-a-mission) and [navigation tools](docs/navigation.md).
 
+To watch two locations at once, choose **Dual cameras** in **Window**. Save up to three [workspace layouts](docs/guide.md#arrange-the-workspace) with different pane sizes, minimap positions and tool panels.
+
 ## Controls
 
 | Action | Control |

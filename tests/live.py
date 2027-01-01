@@ -45,6 +45,25 @@ with tempfile.TemporaryDirectory() as root:
             call("viewport_camera", top=True)
             assert before != call("editor_capture")
             assert struct.unpack(">II", call("viewport_capture")[16:24]) == (960, 540)
+            assert call("viewport_layout")["mode"] == "single"
+            call("viewport_camera", pane="second", error=-32602)
+            call("viewport_layout", percent=91, error=-32602)
+            call("viewport_layout", mode="map", swap=True, error=-32602)
+            assert call("viewport_layout")["mode"] == "single"
+            layout = call("viewport_layout", mode="dual", reverse=True, percent=42,
+                          minimap=True, size=201, corner=2)
+            assert layout["reverse"] and layout["percent"] == 42 and layout["size"] == 201
+            selected = call("editor_status")["selected"]
+            main = call("viewport_camera")
+            second = call("viewport_camera", pane="second", yaw=71, pitch=35, top=False)
+            assert call("viewport_camera") == main and second["yaw"] == 71
+            assert call("viewport_capture", pane="second") != call("viewport_capture")
+            assert call("editor_status")["selected"] == selected
+            call("viewport_layout", swap=True)
+            assert call("viewport_camera") == second
+            call("viewport_layout", mode="single", minimap=False)
+            call("viewport_capture", pane="second", error=-32602)
+            assert not call("editor_status")["dirty"]
             first = call("object_inspect", index=1)
             call("object_update", index=1, x=first["x"]+5)
             assert call("editor_status")["dirty"]
@@ -58,6 +77,7 @@ with tempfile.TemporaryDirectory() as root:
                 assert call("object_inspect", index=1)["x"] == first["x"]
                 key("ctrl+e")
                 call("object_delete", index=1, error=-32002)
+                call("viewport_layout", mode="dual", error=-32002)
                 key("Escape")
             else:
                 call("history_undo")

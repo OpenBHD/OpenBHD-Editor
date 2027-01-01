@@ -60,12 +60,12 @@ struct Protocol {
                     else {
                         const bool writing =
                             !tool->at("annotations").at("readOnlyHint").get<bool>();
-                        const bool moves = name == "viewport_focus" || name == "viewport_camera";
+                        const bool moves = name == "viewport_focus" || name == "viewport_camera" || name == "viewport_layout";
                         if ((writing || moves) &&
-                            (app.field >= 0 || app.drag || app.boxing || app.eventPanel ||
+                            (app.field >= 0 || app.drag || app.mapDrag || app.splitting || app.resizing || app.pan || app.rotate || app.boxing || app.eventPanel ||
                              app.markerDialog || app.markerPlacing || app.areaPanel ||
                              app.choosing || app.scripting || app.creating ||
-                             app.play.visible() || app.modManager.visible() || app.missionPanel.open || app.toolbarConfig.visible() || app.profile.running() || app.paint.visible() || app.audio ||
+                             app.play.visible() || app.modManager.visible() || app.workspace.visible || app.missionPanel.open || app.toolbarConfig.visible() || app.profile.running() || app.paint.visible() || app.audio ||
                              app.texture || app.modeling || app.sceneTools.visible() ||
                              app.debugger.visible() || app.versions.visible() ||
                              app.cinema.visible() || app.navigation.visible() || app.weather.visible())) {
@@ -81,9 +81,11 @@ struct Protocol {
                                 content = s.call(name, args, app.base);
                             if (writing || moves) {
                                 generation = app.generation;
-                                if (name != "mission_starts")
-                                    app.group.clear();
-                                app.placing = -1;
+                                if (writing || name == "viewport_focus" || args.contains("index")) {
+                                    if (name != "mission_starts")
+                                        app.group.clear();
+                                    app.placing = -1;
+                                }
                                 if (name == "object_copy" && app.selected()) {
                                     app.copyX = app.object().x;
                                     app.copyY = app.object().y;

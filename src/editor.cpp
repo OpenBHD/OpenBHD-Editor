@@ -10,7 +10,7 @@ void Editor::modelFile(const string &path, bool exporting) {
       file += ".obj";
     model.exportObj(file);
   } else {
-    if (modManager.visible() || missionPanel.open || navigation.visible() || cinema.visible() || versions.visible() || debugger.visible() || markerDialog ||
+    if (workspace.visible || modManager.visible() || missionPanel.open || navigation.visible() || cinema.visible() || versions.visible() || debugger.visible() || markerDialog ||
         creating || areaPanel || toolbarConfig.visible() || bindings.visible() || audio || texture)
       throw std::runtime_error("Close the current tool before importing a model");
     model.importFile(file);
@@ -78,6 +78,8 @@ void Editor::reset() {
   scroll = mode = 0;
   drag = rotate = pan = list = false;
   notice.clear();
+  mapDrag = false;
+  loadBookmarks();
   focus();
 }
 void Editor::opened(const string &s) {
@@ -119,7 +121,9 @@ void Editor::opened(const string &s) {
   compounds = std::move(assetsOnDisk);
   doc = std::move(next);
   templates = std::move(assets);
+  const Workspace layout(*this);
   view = std::move(scene);
+  layout.apply(*this);
   path = file;
   source = path.filename().u8string();
   base = code;
@@ -305,6 +309,8 @@ void Editor::action(string s) {
     return requestOpen();
   if (s == "Exit")
     return requestQuit();
+  if (s == "Customize layout")
+    return workspace.open(*this);
   if (s == "Customize toolbar")
     return toolbarConfig.open();
   if (s == "Controls")
@@ -335,7 +341,8 @@ void Editor::action(string s) {
   if (s == "Reset layout" || s == "Swap Grid and Show") {
     if (s == "Reset layout") {
       view.splitRatio = .5;
-      view.horizontal = false;
+      view.split = view.dual = view.reverse = view.horizontal = false;
+      view.miniSize = 180;
       preferredSide = 260;
       swapSections = panelRight = panelHidden = false;
       gridCollapsed = showCollapsed = false;
@@ -396,6 +403,12 @@ void Editor::action(string s) {
     return;
   }
   camera.action(s, view);
+  for (int i=1;i<=3;++i) {
+    if (s=="Save position "+to_string(i))
+      return saveBookmark(i);
+    if (s=="Recall position "+to_string(i) && !camera.saved(i))
+      notice="Save this camera position first";
+  }
   if (s == "Model viewer" && selected()) {
     model.open(view, doc, sel);
     modeling = true;
@@ -421,6 +434,17 @@ void Editor::action(string s) {
     script.theme = theme;
     return;
   }
+  if (s == "Swap cameras")
+    return view.swapCameras();
+  if (s == "Dual cameras" || s == "Reverse panes") {
+    const bool wasDual = view.split && view.dual;
+    view.split = true;
+    if (s == "Dual cameras")
+      view.dual = !wasDual;
+    else
+      view.reverse = !view.reverse;
+    return writeLayout();
+  }
   if (s == "Split horizontally" || s == "Split vertically") {
     view.split = true;
     view.horizontal = s == "Split horizontally";
@@ -429,6 +453,8 @@ void Editor::action(string s) {
     view.split = false;
   if (s == "Split view")
     view.split = !view.split;
+  if (s == "Split view" || s == "Single view" || s == "Split horizontally" || s == "Split vertically")
+    return writeLayout();
   if (s == "Minimap") {
     mapShown = view.minimap = !view.minimap;
     writeLayout();
@@ -636,6 +662,7 @@ void Editor::event(const SDL_Event &e) {
     title();
     return;
   }
+  if (workspace.visible) return workspace.event(*this,e);
   if (missionPanel.open) return missionPanelEvent(e);
   if(navigation.visible()){
     if(e.type==SDL_EVENT_KEY_DOWN && e.key.key==SDLK_S && e.key.mod&SDL_KMOD_CTRL){if(navigation.commitPending(doc))save();}
@@ -775,6 +802,28 @@ void Editor::event(const SDL_Event &e) {
       }
     }
   }
+  if (mapDrag) {
+    if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+      const bool end = e.type == SDL_EVENT_MOUSE_BUTTON_UP;
+      const double dx = (end ? e.button.x : e.motion.x) - downX;
+      const double dy = (end ? e.button.y : e.motion.y) - downY;
+      mapMoved |= std::abs(dx) >= 3 || std::abs(dy) >= 3;
+      if (mapMoved) {
+        const auto scale = view.mapMetersPerPixel();
+        double x = ox - dx * scale, y = oy + dy * scale;
+        view.focus(x, y, view.ground(x,y));
+      } else if (end) {
+        auto [x,y] = view.point(downX,downY);
+        view.focus(x,y,view.ground(x,y));
+      }
+      if (end) mapDrag = false;
+      return;
+    }
+    if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST || e.type == SDL_EVENT_KEY_DOWN)
+      mapDrag = false;
+    else
+      return;
+  }
   if ((!learn.modal() || menu >= 0) && menuEvent(e)) return;
   if(menu<0&&weather.event(e,view,doc,notice)){title();return;}
   if (menu < 0 && sceneTools.event(e, *this))
@@ -813,7 +862,7 @@ void Editor::event(const SDL_Event &e) {
   }
   if (splitting && e.type == SDL_EVENT_MOUSE_BUTTON_UP) {
     splitting = false;
-    return;
+    return writeLayout();
   }
   if (resizing && e.type == SDL_EVENT_MOUSE_BUTTON_UP) {
     resizing = false;
@@ -821,7 +870,7 @@ void Editor::event(const SDL_Event &e) {
     return;
   }
   if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
-    if (resizing)
+    if (resizing || splitting)
       writeLayout();
     boxing = resizing = splitting = false;
     drag = rotate = pan = false;
@@ -853,8 +902,12 @@ void Editor::event(const SDL_Event &e) {
     int x = int(e.wheel.mouse_x), y = int(e.wheel.mouse_y);
     if (list && inPanel(x, y))
       scroll = std::clamp(scroll - int(e.wheel.y * 4), 0, treeMaxScroll);
-    else if (inViewport(x, y))
-      view.distance = std::clamp(view.distance * std::pow(0.85, e.wheel.y), 3., 500.);
+    else if (view.inMap(x, y))
+      view.zoomMap(e.wheel.y);
+    else if (inViewport(x, y)) {
+      auto &cam = view.cameraAt(x, y);
+      cam.distance = std::clamp(cam.distance * std::pow(0.85, e.wheel.y), 3., 500.);
+    }
   }
   if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
     applyField();
@@ -868,9 +921,10 @@ void Editor::event(const SDL_Event &e) {
     if (e.button.button == SDL_BUTTON_LEFT) {
       if (menu < 0 && view.split && inViewport(mx, my) &&
           std::abs((view.horizontal ? my : mx) - view.divider() - 1) <= 4) {
-        if (e.button.clicks > 1)
+        if (e.button.clicks > 1) {
           view.splitRatio = .5;
-        else
+          writeLayout();
+        } else
           splitting = true;
         return;
       }
@@ -900,8 +954,10 @@ void Editor::event(const SDL_Event &e) {
       pan = true;
     else if (e.button.button == SDL_BUTTON_LEFT) {
       if (view.inMap(mx, my)) {
-        auto a = view.point(mx, my);
-        view.focus(a.first, a.second, view.ground(a.first, a.second));
+        mapDrag = true;
+        mapMoved = false;
+        ox = view.x;
+        oy = view.y;
         return;
       }
       auto point = view.point(mx, my);
@@ -939,9 +995,10 @@ void Editor::event(const SDL_Event &e) {
         else
           sel = hit;
         list = false;
-        if (e.button.clicks > 1)
-          focus();
-        else if (mode) {
+        if (e.button.clicks > 1) {
+          auto o = object();
+          view.cameraAt(mx, my).focus(o.x, o.y, o.z);
+        } else if (mode) {
           auto o = object();
           ox = o.x;
           oy = o.y;
@@ -958,15 +1015,18 @@ void Editor::event(const SDL_Event &e) {
   if (e.type == SDL_EVENT_MOUSE_MOTION) {
     mx = int(e.motion.x);
     my = int(e.motion.y);
+    auto &cam = view.cameraAt(downX, downY);
+    if ((rotate || pan) && &cam != &view.cameraAt(mx, my))
+      return;
     if (rotate) {
-      view.yaw += e.motion.xrel * .35 * bindings.look();
-      view.pitch =
-          std::clamp(view.pitch + e.motion.yrel * .3 * bindings.look(), 4., 85.);
+      cam.yaw += e.motion.xrel * .35 * bindings.look();
+      cam.pitch =
+          std::clamp(cam.pitch + e.motion.yrel * .3 * bindings.look(), 4., 85.);
     }
     if (pan) {
-      auto a = view.point(downX, downY), b = view.point(mx, my);
-      view.x += a.first - b.first;
-      view.y += a.second - b.second;
+      auto a = cam.point(downX, downY), b = cam.point(mx, my);
+      cam.x += a.first - b.first;
+      cam.y += a.second - b.second;
       downX = mx;
       downY = my;
     }

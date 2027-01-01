@@ -8,7 +8,7 @@ The editor is a development build. Use a project folder outside the game install
 | Scene | Object search, group transforms, reusable compounds and path placement | A shared library across projects |
 | Terrain | Sculpting, smoothing, leveling, tint, three material layers, water level and sky presets with fog | Animated clouds and lighting transitions |
 | Rendering | Software, OpenGL 3.3 and Vulkan | GPU compositing without synchronous readback |
-| Workspace | Resizable inspector, split views, a detached camera or tool window, editable toolbar, shortcuts, palettes and lessons | Arbitrary panel docking and saved workspaces |
+| Workspace | Three layout presets, dual cameras, saved viewpoints, detachable tools or camera, editable toolbar, shortcuts, palettes and lessons | Multiple detached windows and arbitrary panel docking |
 | Navigation | AIN editing, zone and seed generation, collision previews, link repair | Confirm AI path choices in Classic |
 | Logic | WAC scripts, event editing, actor watches, breakpoints and objective history | Full simulation of every retail event |
 | Art | Installed model preview, mesh editing, FBX and OBJ import, material previews, rigid animation, BMP and TGA paint, normal and roughness maps | Skeletal animation, per-face materials and texture export |

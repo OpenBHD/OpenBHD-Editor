@@ -4,53 +4,6 @@
 #include "interface.hpp"
 #include <cstdio>
 
-void Editor::readLayout() {
-  if (prefs.empty())
-    return;
-  int w, g, n;
-  bool order, s;
-  std::ifstream f(prefs.parent_path() / "layout.txt");
-  if (f >> w >> order >> g >> n >> s && w >= 252 && w <= 500 && g >= 0 && g < 9 &&
-      n >= 0 && n < 9) {
-    preferredSide = w;
-    swapSections = order;
-    gridIndex = g;
-    snapIndex = n;
-    snap = s;
-    // Old layouts end after the five grid and panel settings.
-    int corner;
-    bool right, hidden, mini, gridFold, showFold;
-    if (f >> right >> hidden >> corner >> mini >> gridFold >> showFold && corner >= 0 &&
-        corner < 4) {
-      panelRight = right;
-      panelHidden = hidden;
-      view.mapCorner = mapCorner = corner;
-      view.minimap = mapShown = mini;
-      gridCollapsed = gridFold;
-      showCollapsed = showFold;
-    }
-  }
-}
-void Editor::writeLayout() { layoutPending = true; }
-void Editor::flushLayout() {
-  if (!layoutPending)
-    return;
-  layoutPending = false;
-  if (prefs.empty())
-    return;
-  try {
-    writeAtomic(prefs.parent_path() / "layout.txt",
-                to_string(preferredSide) + " " + to_string(swapSections) + " " +
-                    to_string(gridIndex) + " " + to_string(snapIndex) + " " +
-                    to_string(snap) + " " + to_string(panelRight) + " " +
-                    to_string(panelHidden) + " " + to_string(mapCorner) + " " +
-                    to_string(mapShown) + " " + to_string(gridCollapsed) + " " +
-                    to_string(showCollapsed) + "\n");
-  } catch (const std::exception &) {
-    notice = "Layout changed for this session only";
-  }
-}
-
 void Editor::frame(int x, int y, int w, int h, bool inset) {
   auto edge = [&](uint32_t a, uint32_t b) {
     rect(x, y, w - 1, 1, a);

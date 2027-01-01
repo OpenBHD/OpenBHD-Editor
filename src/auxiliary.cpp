@@ -182,7 +182,7 @@ void openSceneWindow(Editor &editor, bool top) {
 
 namespace {
 bool inspectorBlocked(const Editor &e) {
-  return !e.loaded() || e.menu >= 0 || e.modManager.visible() || e.missionPanel.open ||
+  return !e.loaded() || e.menu >= 0 || e.modManager.visible() || e.workspace.visible || e.missionPanel.open ||
          e.navigation.visible() || e.cinema.visible() || e.versions.visible() ||
          e.debugger.visible() || e.markerDialog || e.creating || e.areaPanel ||
          e.toolbarConfig.visible() || e.bindings.visible() || e.audio || e.texture ||

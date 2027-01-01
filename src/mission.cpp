@@ -12,7 +12,9 @@ void Editor::loadCampaign(const fs::path &root, const string &code) {
   catalog->loadBytes(next.bytes());
   navigation.load({},local,code);
   doc = std::move(next);
+  const Workspace layout(*this);
   view = std::move(scene);
+  layout.apply(*this);
   templates = std::move(catalog);
   compounds = {};
   cinema = {};

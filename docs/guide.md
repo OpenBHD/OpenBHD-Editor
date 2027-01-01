@@ -23,11 +23,19 @@ In **Info**, choose **Object** for position and assignments. Player starts store
 
 Drag the divider beside the inspector. Double-click it to reset its width. Choose **Swap Grid and Show** in **Window** to reverse those groups. The editor saves the inspector width, group order and snapping preferences locally.
 
-**Split vertically** places a map and perspective camera side by side. **Split horizontally** stacks them. Drag the divider to resize, double-click to center it or choose **Split view** to return to one pane. The two panes share a target.
+Choose **Customize layout** under **Window**. Drag the title bar aside to see your changes. Use Tab to move between rows and the left and right keys to change a value. Choose preset **1**, **2** or **3**, then **Store** and **Apply**. To restore a preset, select its number, then **Load** and **Apply**. Esc discards the preview and any pending changes to presets.
 
-For a different target choose **Pop out camera** or **Pop out map** under **Window**. The second window has independent navigation and a shared selection. Use Esc or Ctrl+W in that window to close it. Choose **Pop out tools** for a separate inspector instead. The camera and inspector share one extra window. Right-click the toolbar to add, remove or reorder commands.
+![Layout settings over two independent views of Marka Breakdown](layout.webp)
 
-Use **Ctrl+1** through **Ctrl+3** to bookmark viewpoints and **1** through **3** to recall them in the same mission. In **Help**, choose **Controls** to reassign shortcuts or adjust camera speed. Press Enter to capture a key and Ctrl+Enter to apply.
+**Split vertically** places a map and perspective view side by side. **Split horizontally** stacks them. Drag the divider to resize, double-click to center it or choose **Single view** to close the second pane.
+
+Choose **Dual cameras** to inspect two locations independently. For example, leave one camera above the player start while you check a patrol route in the other. Right-drag to orbit, middle-drag to pan and scroll to zoom in the pane under the pointer. **Swap cameras** exchanges viewpoints. **Reverse panes** moves the views without changing which camera is primary.
+
+Scroll over the minimap to zoom it separately. Click to center the main camera or drag to pan. Adjust the size and corner in **Customize layout**.
+
+Use **Pop out camera** or **Pop out map** for another window. Close it with Esc or Ctrl+W. **Pop out tools** uses the same extra window for the inspector. Right-click the toolbar to add, remove or reorder commands.
+
+Use **Ctrl+1** through **Ctrl+3** to save the main camera and **1** through **3** to recall it. The editor keeps the last ten saved positions across campaign maps. Copies of the same campaign share three slots. In **Help**, choose **Controls** to reassign shortcuts or adjust camera speed. Press Enter to capture a key and Ctrl+Enter to apply.
 
 ## Playtest a mission
 

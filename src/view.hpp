@@ -5,6 +5,7 @@
 #include <functional>
 #include <iosfwd>
 #include <memory>
+#include <optional>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -52,8 +53,28 @@ class View {
     bool cached = false;
     int cachedBackend = -1;
     std::shared_ptr<View> other;
+    struct Pose {
+        double x, y, z, yaw, pitch, distance;
+        bool top;
+        explicit Pose(const View &v)
+            : x(v.x), y(v.y), z(v.z), yaw(v.yaw), pitch(v.pitch), distance(v.distance), top(v.top) {}
+        void apply(View &v) const {
+            v.focus(x, y, z);
+            v.yaw = yaw;
+            v.pitch = pitch;
+            v.distance = distance;
+            v.top = top;
+        }
+    };
+    std::optional<Pose> parked;
+    bool independent = false;
+    bool inOther(int px, int py) const {
+        return split && other && px >= other->left && px < other->left + other->w &&
+               py >= other->upper && py < other->upper + other->h;
+    }
+    void startSecond(View &) const;
     int mapX = 0, mapY = 0, mapSize = 0;
-    double mapScale = 1;
+    double mapScale = 1, mapRange = 0;
     void overview(Canvas &, const editor::Document &, int);
     void render(Canvas &, int, int, int, int, const editor::Document &, int);
 
@@ -63,8 +84,16 @@ class View {
     std::function<uint32_t(int,int,uint32_t)> groundMaterial;
     bool top = false, wire = false, grid = false, markers = true;
     bool minimap = false, split = false;
-    int mapCorner = 0;
+    int mapCorner = 0, miniSize = 180;
+    bool dual = false, reverse = false;
+    View &cameraAt(int px, int py) {
+        return dual && independent && inOther(px, py) ? *other : *this;
+    }
+    View *secondCamera() { return split && dual && independent ? other.get() : nullptr; }
+    void swapCameras();
     bool show[4] = {true, true, true, true};
+    void zoomMap(double steps);
+    double mapMetersPerPixel() const { return mapScale; }
     bool inMap(int px, int py) const {
         return minimap && px >= mapX && px < mapX + mapSize && py >= mapY && py < mapY + mapSize;
     }
@@ -79,7 +108,11 @@ class View {
     void setDetail(const std::vector<uint8_t>&, int, double, double);
     double splitRatio = .5;
     bool horizontal = false;
-    int divider() const {return horizontal?upper+h:left+w;}
+    int divider() const {
+        if (split && other && reverse)
+            return (horizontal ? upper : left) - 3;
+        return horizontal ? upper + h : left + w;
+    }
     void loadStream(std::istream &);
     void load(const std::filesystem::path &path);
     void focus(double east, double north, double height) {

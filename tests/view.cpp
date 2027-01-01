@@ -7,6 +7,53 @@
 #include <iostream>
 #include <sstream>
 
+static void cameraChecks(Canvas &canvas, const editor::Document &doc) {
+    View v;
+    v.focus(5, 12, 3);
+    v.split = v.dual = true;
+    auto draw = [&] { v.draw(canvas, 10, 10, 699, 459, doc, -1); };
+    draw();
+    assert(v.divider() == 358 && &v.cameraAt(357, 200) == &v);
+    auto &b = v.cameraAt(535, 200);
+    assert(&b != &v && b.x == v.x && b.yaw == v.yaw + 90);
+    b.focus(20, 21, 22);
+    b.distance = 17;
+    b.top = true;
+    draw();
+    assert(v.point(535, 239).first == 20 && v.x == 5);
+    assert(v.distance == 40 && !v.top);
+    v.reverse = true;
+    draw();
+    assert(v.divider() == 358 && &v.cameraAt(535, 200) == &v);
+    assert(v.point(184, 239).first == 20);
+    v.swapCameras();
+    draw();
+    assert(v.x == 20 && v.top && v.distance == 17 && v.cameraAt(184, 239).x == 5);
+    v.swapCameras();
+    v.horizontal = true;
+    draw();
+    assert(v.divider() == 238 && v.cameraAt(200, 100).x == 20);
+    assert(&v.cameraAt(200, 300) == &v);
+    v.dual = false;
+    draw();
+    assert(v.point(359, 124).second == 12);
+    v.split = false;
+    draw();
+    v.split = v.dual = true;
+    draw();
+    assert(v.cameraAt(200, 100).x == 20);
+    v.draw(canvas, 10, 10, 300, 200, doc, -1);
+    assert(&v.cameraAt(200, 100) == &v);
+    v.minimap = true;
+    v.miniSize = 360;
+    draw();
+    assert(v.inMap(698, 251) && !v.inMap(698, 250));
+    v.miniSize = 96;
+    draw();
+    assert(v.inMap(603, 346) && !v.inMap(602, 346));
+    assert(v.cameraAt(200, 100).distance == 17);
+}
+
 int main(int argc, char **argv) {
     View v;
     editor::Document d;
@@ -19,6 +66,7 @@ int main(int argc, char **argv) {
     }
     v.draw(canvas, 10, 10, 700, 460, d, -1);
     assert(canvas.pixels.front() == 0xff000000 && v.pick(0, 0) == -1);
+    cameraChecks(canvas, d);
     if (argc == 1)
         return 0;
     for (auto code : {"BH01", "TS03"}) {
@@ -39,6 +87,17 @@ int main(int argc, char **argv) {
             if (top)
                 assert(v.point(360, 240) == std::make_pair(it->x, it->y));
         }
+        v.top = false;
+        v.split = v.dual = true;
+        for (bool reverse : {false, true}) {
+            v.reverse = reverse;
+            v.draw(canvas, 10, 10, 699, 460, d, int(it - objects.begin()));
+            for (int px : {184, 535})
+                assert(v.pick(px, 240) == it - objects.begin());
+            assert(v.pick(v.divider(), 240) == -1);
+            v.swapCameras();
+        }
+        v.split = v.dual = v.reverse = false;
         std::cout << code << " imported and picked in both views\n";
     }
 }

@@ -83,6 +83,10 @@ int main(int argc, char **argv) {
       view.horizontal = true;
       view.splitRatio = .39;
       compare(name + " horizontal", sel);
+      view.dual = view.reverse = true;
+      compare(name + " dual", sel);
+      view.swapCameras();
+      compare(name + " swapped", sel);
     }
   }
   preview::change("Software");

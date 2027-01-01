@@ -46,9 +46,9 @@ const Section sections[] = {
     {"Window",
      SDLK_W,
      {"Mission map", "Split view", "Split horizontally", "Split vertically",
-      "Single view", "", "Minimap", "Move minimap", "", "Move tools to other side",
+      "Single view", "Dual cameras", "Swap cameras", "Reverse panes", "", "Minimap", "Move minimap", "", "Move tools to other side",
       "Swap Grid and Show", "Pop out tools", "Pop out map", "Pop out camera", "Close second window", "",
-      "Customize toolbar", "Reset layout"}},
+      "Customize layout", "Customize toolbar", "Reset layout"}},
     {"Camera",
      SDLK_C,
      {"Return to camera", "North up", "", "Save position 1", "Save position 2",
@@ -79,6 +79,8 @@ const Section sections[] = {
 constexpr int count = int(std::size(sections));
 bool checked(const Editor &a, const string &s) {
   auto &v = a.view;
+  for(int i=1;i<=3;++i)
+    if (s == "Recall position "+to_string(i)) return a.camera.saved(i);
   if (s == "Pop out tools") return a.panelDetached;
   if (s == "Swap Grid and Show")
     return a.swapSections;
@@ -96,6 +98,10 @@ bool checked(const Editor &a, const string &s) {
     return v.wire;
   if (s == "Minimap")
     return v.minimap;
+  if (s == "Dual cameras")
+    return v.split && v.dual;
+  if (s == "Reverse panes")
+    return v.split && v.reverse;
   if (s == "Split view")
     return v.split;
   if (s == "Split horizontally")

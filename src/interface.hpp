@@ -10,6 +10,7 @@
 #include "audio.hpp"
 #include "bindings.hpp"
 #include "toolbar.hpp"
+#include "workspace.hpp"
 #include "camera.hpp"
 #include "compound.hpp"
 #include "events.hpp"
@@ -65,6 +66,7 @@ struct Editor : App {
   Navigation navigation;
   WeatherPanel weather;
   Metrics metrics;
+  WorkspaceDialog workspace;
   bool layoutPending = false;
   void flushLayout();
   PlaySession play;
@@ -116,6 +118,8 @@ struct Editor : App {
   Events events;
   Profile profile;
   CameraTools camera;
+  void loadBookmarks();
+  void saveBookmark(int slot);
   ModelViewer model;
   bool modeling = false;
   bool modelDirty() const override { return modeling && model.dirty(); }
@@ -188,7 +192,7 @@ struct Editor : App {
   Learn learn;
   static constexpr int bar = 66;
   int side = 260, preferredSide = 260, propertyPage = 0;
-  bool splitting = false;
+  bool splitting = false, mapDrag = false, mapMoved = false;
   bool resizing = false, swapSections = false;
   bool panelRight = false, panelHidden = false, panelDetached = false;
   bool docked() const { return !panelHidden && !panelDetached; }

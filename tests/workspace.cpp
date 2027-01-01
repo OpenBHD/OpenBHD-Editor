@@ -117,7 +117,9 @@ int main(int argc, char **argv) {
     draw();
     drag(1, 600, 380);
     app.action("Reset layout");
+    assert(!app.view.split);
     app.action("Split view");
+    assert(app.view.split && !app.view.horizontal);
     app.action("Find");
     type("Player");
     draw();
@@ -168,7 +170,11 @@ int main(int argc, char **argv) {
     app.action("Library");
     app.action("row0");
     draw();
-    drag(1, 650, 345);
+    // Dragging the divider must not place a library object behind it.
+    drag(1, app.view.divider() + 1, 345);
+    assert(app.doc.objects().size() == count && app.placing >= 0);
+    draw();
+    drag(1, (app.viewportLeft() + app.view.divider()) / 2, 345);
     assert(app.doc.objects().size() == count + 1);
     key(SDLK_ESCAPE);
     app.action("Undo");

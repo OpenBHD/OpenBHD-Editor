@@ -122,6 +122,8 @@ void View::loadStream(std::istream &file) {
     }
     cached = false;
     other.reset();
+    parked.reset();
+    independent = false;
     sampleCache.clear();
     data = world;
     groundMaterial = {};
@@ -154,7 +156,7 @@ void View::setDetail(const std::vector<uint8_t>& pixels,int size,double mean,dou
 int View::pick(int px, int py) const {
     if (inMap(px, py))
         return -1;
-    if (split && other && (horizontal ? py >= other->upper : px >= other->left))
+    if (inOther(px, py))
         return other->pick(px, py);
     px -= left;
     py -= upper;
@@ -172,7 +174,7 @@ double View::ground(double a, double b) const {
 std::pair<double, double> View::point(int px, int py) const {
     if (inMap(px, py))
         return {x + (px - mapX - mapSize / 2) * mapScale, y - (py - mapY - mapSize / 2) * mapScale};
-    if (split && other && (horizontal ? py >= other->upper : px >= other->left))
+    if (inOther(px, py))
         return other->point(px, py);
     if (h <= 0)
         return {x, y};
@@ -630,13 +632,50 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
     cached = true;
 }
 
+void View::startSecond(View &target) const {
+    if (parked) {
+        parked->apply(target);
+        return;
+    }
+    Pose(*this).apply(target);
+    target.top = false;
+    target.yaw += 90;
+}
+
+void View::swapCameras() {
+    if (!split || !dual)
+        return;
+    Pose main(*this);
+    if (independent && other) {
+        Pose(*other).apply(*this);
+        main.apply(*other);
+    } else {
+        startSecond(*this);
+        parked = main;
+    }
+}
+
 void View::draw(Canvas &out, int l, int t, int width, int height, const editor::Document &doc,
                 int selected) {
     // Linked views share immutable geometry but have independent depth and pick targets.
     const int extent=horizontal?height:width;
     const bool pair = split && extent >= 360 && width>0 && height>0;
     const int first = pair ? std::clamp(int((extent-3)*splitRatio),160,extent-163) : extent;
-    render(out,l,t,horizontal?width:first,horizontal?first:height,doc,selected);
+    const int dx = horizontal ? 0 : first + 3, dy = horizontal ? first + 3 : 0;
+    auto pane = [&](View &v, bool second) {
+        if (second)
+            v.render(out, l + dx, t + dy, width - dx, height - dy, doc, selected);
+        else
+            v.render(out, l, t, horizontal ? width : first, horizontal ? first : height, doc, selected);
+    };
+    pane(*this, pair && reverse);
+    // Preserve camera B without keeping a hidden pane's depth, IDs or terrain cache.
+    if (independent && other && (!pair || !dual || !other.unique())) {
+        parked.emplace(*other);
+        independent = false;
+    }
+    if (other && !other.unique())
+        other.reset();
     mapSize = 0;
     if (pair) {
         if (!other)
@@ -644,11 +683,14 @@ void View::draw(Canvas &out, int l, int t, int width, int height, const editor::
         auto &aux = *other;
         aux.data = data;
         aux.land = land;
-        aux.focus(x, y, z);
-        aux.top = !top;
-        aux.yaw = yaw;
-        aux.pitch = pitch;
-        aux.distance = distance;
+        if (dual) {
+            if (!independent)
+                startSecond(aux);
+            independent = true;
+        } else {
+            Pose(*this).apply(aux);
+            aux.top = !top;
+        }
         aux.water = water;
         aux.groundMaterial = groundMaterial;
         aux.setAtmosphere(atmosphere);
@@ -657,22 +699,26 @@ void View::draw(Canvas &out, int l, int t, int width, int height, const editor::
         aux.wire = wire;
         aux.markers = markers;
         std::copy_n(show, 4, aux.show);
-        int dx=horizontal?0:first+3,dy=horizontal?first+3:0;
-        aux.render(out,l+dx,t+dy,width-dx,height-dy,doc,selected);
+        pane(aux, !reverse);
         for(int j=std::max(0,horizontal?t+first:t);j<std::min(out.h,t+(horizontal?first+3:height));++j)
             for(int i=std::max(0,horizontal?l:l+first);i<std::min(out.w,l+(horizontal?width:first+3));++i)
                 out.pixels[j * out.w + i] = 0x1b1e22;
     } else
         other.reset();
-    if (minimap && w >= 190 && h >= 190)
+    if (minimap && w >= 116 && h >= 116)
         overview(out, doc, selected);
 }
 
+void View::zoomMap(double steps) {
+    if (mapSize && std::isfinite(steps))
+        mapRange = std::clamp(mapScale * mapSize * std::pow(.8, steps), 40., 4500.);
+}
+
 void View::overview(Canvas &out, const editor::Document &doc, int selected) {
-    mapSize = std::clamp(std::min(w, h) / 4, 100, 212);
+    mapSize = std::clamp(miniSize, 96, std::min({360, w - 20, h - 20}));
     mapX = left + (mapCorner < 2 ? w - mapSize - 10 : 10);
     mapY = upper + (mapCorner == 1 || mapCorner == 2 ? h - mapSize - 10 : 10);
-    mapScale = std::clamp(distance * 5., 140., 1500.) / mapSize;
+    mapScale = (mapRange > 0 ? mapRange : std::clamp(distance * 5., 140., 1500.)) / mapSize;
     int center = mapSize / 2;
     auto pixel = [&](int i, int j) -> Color & { return out.pixels[(mapY + j) * out.w + mapX + i]; };
     for (int j = 0; j < mapSize; j++)

@@ -16,12 +16,15 @@ class CameraTools {
         explicit Pose(const View &v)
             : x(v.x), y(v.y), z(v.z), yaw(v.yaw), pitch(v.pitch), distance(v.distance), top(v.top),
               split(v.split), minimap(v.minimap) {}
-        void restore(View &v) const {
+        void restoreCamera(View &v) const {
             v.focus(x, y, z);
             v.yaw = yaw;
             v.pitch = pitch;
             v.distance = distance;
             v.top = top;
+        }
+        void restore(View &v) const {
+            restoreCamera(v);
             v.split = split;
             v.minimap = minimap;
         }
@@ -41,7 +44,7 @@ class CameraTools {
             }
             if (command == "Recall position " + std::to_string(i)) {
                 if (saved(i))
-                    positions[i - 1]->restore(v);
+                    positions[i - 1]->restoreCamera(v);
                 return;
             }
         }

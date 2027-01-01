@@ -158,6 +158,7 @@ void Editor::draw(Canvas &canvas) {
   }
   if (modManager.visible())
     return modManager.draw(*this);
+  if (workspace.visible) return workspace.draw(*this);
   if (missionPanel.open) return drawMissionPanel();
   if (findPanel) {
     drawFind();

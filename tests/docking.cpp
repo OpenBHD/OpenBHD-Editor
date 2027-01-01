@@ -90,6 +90,22 @@ int main() {
     assert(app.panelHidden && app.inViewport(1, 186) && app.inViewport(1023, 186));
     app.action("Minimap");
     draw();
+    const double mapScale = app.view.mapMetersPerPixel(),
+                 startDistance = app.view.distance;
+    SDL_Event zoom{};
+    zoom.type = SDL_EVENT_MOUSE_WHEEL;
+    zoom.wheel.mouse_x = c.w - 40;
+    zoom.wheel.mouse_y = app.bar + 40;
+    zoom.wheel.y = 1;
+    app.event(zoom);
+    draw();
+    assert(app.view.distance == startDistance &&
+           app.view.mapMetersPerPixel() < mapScale);
+    const auto mapStart = app.view.x;
+    drag(c.w - 50, app.bar + 40, c.w - 60, app.bar + 40);
+    assert(app.view.x > mapStart && !app.mapDrag);
+    click(c.w - 50, app.bar + 40);
+    assert(app.view.y > 0);
     for (int corner = 0; corner < 4; ++corner) {
       int x = corner < 2 ? c.w - 20 : 20;
       int y = corner == 1 || corner == 2 ? c.h - 47 : app.bar + 20;
@@ -114,6 +130,77 @@ int main() {
     app.flushLayout();
     copy.readLayout();
     assert(!copy.panelRight && !copy.panelHidden && copy.preferredSide == 330);
+    auto baseline = Workspace(app).encode();
+    app.action("Customize layout");
+    draw();
+    auto &dialog = app.workspace;
+    auto press = [&](int x, int y) { click(dialog.x + x, dialog.y + y); };
+    auto key = [&](SDL_Keycode k) {
+      SDL_Event ev{};
+      ev.type = SDL_EVENT_KEY_DOWN;
+      ev.key.key = k;
+      app.event(ev);
+    };
+    key(SDLK_RIGHT);
+    key(SDLK_TAB);
+    key(SDLK_RIGHT);
+    assert(app.panelRight && app.preferredSide == 338);
+    press(360, 433);
+    key(SDLK_ESCAPE);
+    assert(!dialog.saved[0] && Workspace(app).encode() == baseline);
+    app.action("Customize layout");
+    draw();
+    drag(dialog.x + 22, dialog.y + 12, 62, 42);
+    assert(dialog.x == 40 && dialog.y == 30);
+    for (int i = 0; i < 12; ++i)
+      dialog.step(app, i, 1);
+    dialog.step(app, 5, 1);
+    assert(app.view.dual && app.view.split && app.view.reverse && app.view.horizontal);
+    auto saved = Workspace(app).encode();
+    press(360, 433);
+    press(55, 506);
+    assert(!app.view.split);
+    press(131, 433);
+    press(360, 433);
+    press(96, 433);
+    press(241, 433);
+    assert(Workspace(app).encode() == saved);
+    key(SDLK_RETURN);
+    copy.readLayout();
+    assert(Workspace(copy).encode() == saved &&
+           copy.workspace.saved[0]->encode() == saved);
+    assert(copy.workspace.saved[1]->encode() == Workspace{}.encode() &&
+           !copy.workspace.saved[2]);
+    draw();
+    const int x = 490, y = 100;
+    auto &other = app.view.cameraAt(x, y);
+    assert(&other != &app.view);
+    auto yaw = app.view.yaw, distance = app.view.distance;
+    SDL_Event wheel{};
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
+    wheel.wheel.y = 1;
+    wheel.wheel.mouse_x = x;
+    wheel.wheel.mouse_y = y;
+    app.event(wheel);
+    assert(other.distance < distance && app.view.distance == distance);
+    app.action("Swap cameras");
+    assert(app.view.yaw != yaw && other.yaw == yaw);
+    app.action("Reverse panes");
+    draw();
+    assert(&app.view.cameraAt(x, y) == &app.view);
+    app.action("Dual cameras");
+    assert(!app.view.dual);
+    assert(!Workspace::parse(saved + " trailing"));
+    assert(!Workspace::parse("270 0 2 1 1 0 0 0 0 0 0 1 0 nan 180 0 1"));
+    assert(!Workspace::parse("270 0 2 1 1 0 0 0 0 0 0 1 0 0.5 4096 0 1"));
+    assert(Workspace::parse("270 0 2 1 1 0 0 0 0 0 0", true));
+    app.action("Customize layout");
+    draw();
+    key(SDLK_RIGHT);
+    app.finish();
+    copy.readLayout();
+    assert(copy.panelRight == dialog.previous.right &&
+           copy.panelHidden == dialog.previous.hidden);
   }
   fs::remove(dir / "layout.txt");
   fs::remove(dir);
