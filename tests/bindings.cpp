@@ -87,6 +87,18 @@ int main(int argc, char **argv) {
       << "keys1 4 4\n\"Forward\" 0 0 0\n";
   b.load(path);
   assert(b.look() == 1. && b.label("Forward") == "W");
+  // Profiles saved before the playtest commands could already use F7.
+  std::ofstream(path.parent_path() / "keyboard.txt")
+      << "keys1 4 4\n\"Benchmark\" " << SDLK_F7 << " 0 0\n";
+  b.load(path);
+  assert(command(SDLK_F7) == "Benchmark" && b.look() == 1.25);
+  assert(b.label("Play in viewport").empty());
+  assert(command(SDLK_F7, SDL_KMOD_SHIFT) == "Play fullscreen");
+  std::ofstream(path.parent_path() / "keyboard.txt")
+      << "keys1 4 4\n\"Benchmark\" " << SDLK_F7 << " 0 0\n"
+      << "\"Play in viewport\" " << SDLK_F7 << " 0 0\n";
+  b.load(path);
+  assert(command(SDLK_F7) == "Play in viewport" && b.look() == 1.);
   std::cout
       << "Shortcut capture, conflicts, camera, persistence and reset passed\n";
 }

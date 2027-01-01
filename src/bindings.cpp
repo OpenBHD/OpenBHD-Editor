@@ -134,6 +134,20 @@ void Bindings::load(const std::filesystem::path &appearance) {
         next.keys[i] = a;
       }
   }
+  // A saved shortcut takes precedence over a newly introduced default.
+  for (size_t i = 0; i < items.size(); ++i) {
+    auto a = next.keys[i];
+    if (seen[i] || !a.key || items[i].movement)
+      continue;
+    for (size_t j = 0; j < items.size(); ++j) {
+      auto b = next.keys[j];
+      if (seen[j] && a.key == b.key && a.ctrl == b.ctrl &&
+          (a.shift == b.shift || items[j].movement)) {
+        next.keys[i] = {};
+        break;
+      }
+    }
+  }
   if (stream.eof() && next.conflict().empty())
     current = std::move(next);
 }
