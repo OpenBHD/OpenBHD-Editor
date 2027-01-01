@@ -22,7 +22,7 @@ Run these checks on a machine with the game and Team Sabre installed. Supply the
 ```sh
 python3 tools/quality.py "$GAME"
 sh tests/gpu.sh "$GAME"
-sh build.sh
+OPENBHD_RENDERER=../OpenBHD-Renderer sh build.sh
 python3 tests/mcp.py dist/OpenBHD-Editor "$GAME"
 python3 tests/live.py dist/OpenBHD-Editor "$GAME"
 ```
@@ -68,6 +68,10 @@ The first pass turns the camera half a degree per frame. The second keeps it sti
 Open BH01, move an object without saving and start with F7. Verify the change, then press P and leave the window idle. The clock and frame should stay fixed. F10 should advance the clock by 50 ms. Press F11 and check that the view fills the display when you resume. Switch to another window and return. The test should be paused with the pointer released.
 
 Restart with F6, stop with Shift+F5 and check that the unsaved edit is still present. Repeat from the editor with Shift+F7. After stopping, verify the original window size and position.
+
+Check the renderer next to the FPS counter. Toggle **Clear view** twice while paused. The original image and clock should return unchanged. Mute sound, resume and check for silence. Turn it back on and listen for weapon fire. Set `SDL_AUDIO_DRIVER=disk` and `SDL_AUDIO_DISK_OUTPUT_FILE` to a temporary file to capture the mixer without using speakers.
+
+In **Benchmark**, choose **Mission** to measure the scene and HUD at 640 by 360. Check the backend in the title bar before comparing results. The benchmark uses mission weather, fixed 50 ms steps and no audio. Scene timings include CPU submission and waiting for the final frame. They are not GPU timestamps.
 
 ## Release 0.1.0
 

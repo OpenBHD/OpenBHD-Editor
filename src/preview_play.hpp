@@ -29,6 +29,7 @@ class PlaySession {
 public:
   bool visible() const { return game.active(); }
   bool playing() const { return visible() && !paused && (!game.state().ended || game.closing()); }
+  bool accelerated() const { return game.accelerated(); }
   bool fullscreen() const { return full; }
   int ticks() const { return visible() ? game.state().tick : 0; }
   void open(Editor &, bool fullscreen);
