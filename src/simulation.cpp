@@ -6,6 +6,7 @@
 
 #ifdef OPENBHD_ENGINE
 #include "session.hpp"
+#include "audio_sdl.hpp"
 #include "hud.hpp"
 #include "terrain_edits.hpp"
 
@@ -52,6 +53,17 @@ struct Simulation::Impl final : bhd::EventRuntime::Observer {
   std::optional<bhd::Hud> hud;
   std::string equipped;
   bhd::Mission map;
+  using Audio = bhd::audio::GameAudio<bhd::audio::SDLDevice>;
+  std::unique_ptr<Audio> audio;
+  std::string soundProfile;
+  double variableTime = 0;
+  int fixedSteps = 0;
+  void equipSound() {
+    if (audio && soundProfile != session.rifle.profile.primary) {
+      audio->equip(archive.parent_path(), session.rifle.profile);
+      soundProfile = session.rifle.profile.primary;
+    }
+  }
   void advance(const Input &input, bhd::Action action) {
     ++state.tick;
     auto c = session.input(action);
@@ -66,14 +78,25 @@ struct Simulation::Impl final : bhd::EventRuntime::Observer {
       session.apply(terrain, c);
       c = session.input(bhd::Action::Frame);
     }
-    c.dt = interval;
+    c.dt = input.seconds;
+    if (c.dt == interval)
+      ++fixedSteps;
+    else
+      variableTime += c.dt;
+    state.seconds = fixedSteps * interval + variableTime;
     c.forward = input.forward;
     c.right = input.right;
     c.lean = input.lean;
     c.held = input.held;
     c.pressed = input.pressed;
     c.sight = input.sight;
-    session.apply(terrain, c);
+    const bool fired = session.apply(terrain, c);
+    if (audio) {
+      equipSound();
+      audio->tick(session.player, session.scene.shots());
+      audio->weapon(fired, session.rifle.held && !session.ended());
+      audio->speak(session.player, session.scene.positions(), session.scene.voices());
+    }
   }
   int breakpoint = -1;
   std::deque<std::pair<int, int>> history;
@@ -102,7 +125,6 @@ struct Simulation::Impl final : bhd::EventRuntime::Observer {
   void inspect() {
     const auto &player = session.player;
     const auto &events = session.scene.missionEvents();
-    state.seconds = state.tick * interval;
     state.x = player.x;
     state.y = player.y;
     state.z = player.z;
@@ -113,7 +135,7 @@ struct Simulation::Impl final : bhd::EventRuntime::Observer {
     state.aim = session.rifle.aim;
     state.night = session.scene.nightVision;
     state.carrier = player.carrier;
-    state.ended = session.ended() || state.tick >= maxTicks;
+    state.ended = session.ended() || state.seconds >= maxTicks * interval;
     state.result = int(events.result);
     state.fired = int(events.fired);
     state.unsupported = int(events.unsupported);
@@ -198,7 +220,7 @@ const Simulation::State &Simulation::step(int ticks, int breakpoint) {
   s.state.hit = false;
   try {
     for (int i = 0;
-         i < ticks && !s.state.hit && !s.session.ended() && s.state.tick < maxTicks;
+         i < ticks && !s.state.hit && !s.session.ended() && s.state.seconds < maxTicks * interval;
          ++i) {
       s.advance({}, bhd::Action::Frame);
     }
@@ -234,8 +256,22 @@ std::vector<uint32_t> Simulation::capture(int width, int height) {
   return pixels;
 }
 
+// Explicit opt-in keeps the debugger and unattended MCP runs silent.
+void Simulation::enableAudio() {
+  state();
+  if (!impl->audio && !bhd::audio::muted()) {
+    impl->audio = std::make_unique<Impl::Audio>(impl->archive.parent_path());
+    impl->equipSound();
+  }
+}
+void Simulation::pauseAudio(bool paused) {
+  if (impl && impl->audio)
+    impl->audio->sync(paused);
+}
 void Simulation::play(const Input &input) {
   state();
+  if (!(input.seconds >= .001 && input.seconds <= .25))
+    throw std::runtime_error("Play frames must last between 1 and 250 ms");
   for (int v : {input.forward, input.right, input.lean})
     if (v < -1 || v > 1)
       throw std::runtime_error("Movement input must be -1, 0 or 1");
@@ -311,6 +347,8 @@ const Simulation::State &Simulation::state() const { unavailable(); }
 const Simulation::State &Simulation::step(int, int) { unavailable(); }
 std::optional<Simulation::Actor> Simulation::watch(int) const { unavailable(); }
 std::vector<uint32_t> Simulation::capture(int, int) { unavailable(); }
+void Simulation::enableAudio() { unavailable(); }
+void Simulation::pauseAudio(bool) {}
 void Simulation::play(const Input &) { unavailable(); }
 void Simulation::render(std::vector<uint32_t> &, int, int, RenderTiming *) { unavailable(); }
 #endif

@@ -27,6 +27,7 @@ public:
     double yaw = 0, pitch = 0; // Relative degrees, right and up positive.
     bool held = false, pressed = false, sight = false;
     std::string action;
+    double seconds = .05;
   };
   struct State {
     double heading = 0, pitch = 0, aim = 0;
@@ -54,6 +55,8 @@ public:
              const editor::Document &doc, const std::string &script,
              const std::vector<uint8_t> &land, int start = 1,
              const std::vector<uint8_t> &models = {});
+  void enableAudio();
+  void pauseAudio(bool);
   void play(const Input &);
   struct RenderTiming {
     double draw=0,hud=0;

@@ -20,7 +20,7 @@ class PlaySession {
   void screen(bool);
   void release();
   void pause(bool);
-  void step();
+  void step(double seconds = .05);
   void startAt(Editor &, int);
 
 public:
@@ -32,5 +32,5 @@ public:
   void close();
   void draw(Editor &);
   void event(Editor &, const SDL_Event &);
-  void advance();
+  void advance(double seconds = 1. / 60.);
 };

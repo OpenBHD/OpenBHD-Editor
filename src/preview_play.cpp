@@ -29,6 +29,7 @@ void PlaySession::startAt(Editor &editor, int slot) {
   }
   game.begin(editor.game, editor.base, editor.doc, editor.script.content(),
              editor.view.landBytes(), slot, models);
+  game.enableAudio();
   release();
   frameTick = -1;
   start = slot;
@@ -74,21 +75,23 @@ void PlaySession::close() {
 }
 void PlaySession::pause(bool on) {
   paused = on;
+  game.pauseAudio(on);
   release();
 }
-void PlaySession::step() {
+void PlaySession::step(double seconds) {
   auto axis = [&](SDL_Keycode a, SDL_Keycode b) {
     return int(down.count(a)) - int(down.count(b));
   };
   Simulation::Input input;
+  input.seconds = std::clamp(seconds, .001, .25);
   input.forward = axis(SDLK_W, SDLK_S);
   input.right = axis(SDLK_D, SDLK_A);
   input.lean = axis(SDLK_E, SDLK_Q);
   input.held = held;
   input.pressed = pressed;
   input.sight = aim;
-  input.yaw = std::clamp(dx + axis(SDLK_RIGHT, SDLK_LEFT) * 3., -90., 90.);
-  input.pitch = std::clamp(dy + axis(SDLK_UP, SDLK_DOWN) * 2., -65., 65.);
+  input.yaw = std::clamp(dx + axis(SDLK_RIGHT, SDLK_LEFT) * 60. * input.seconds, -90., 90.);
+  input.pitch = std::clamp(dy + axis(SDLK_UP, SDLK_DOWN) * 40. * input.seconds, -65., 65.);
   dx = dy = 0;
   pressed = false;
   if (!pending.empty()) {
@@ -101,14 +104,17 @@ void PlaySession::step() {
     close();
     throw;
   }
-  if (game.state().ended)
-    pause(true);
+  if (game.state().ended) {
+    // Allow closing dialogue and one-shot effects to finish.
+    paused = true;
+    release();
+  }
 }
-void PlaySession::advance() {
+void PlaySession::advance(double seconds) {
   if (!playing())
     return;
   try {
-    step();
+    step(seconds);
   } catch (const std::exception &e) {
     showError(e.what());
   }
