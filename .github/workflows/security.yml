@@ -84,7 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: OpenBHD/OpenBHD
-          ref: 0e83b8ad1fdfd505072145df6ca4c303252af63c
+          ref: 6ba8b0e6999420e954045add230b6306103e13f0
           path: engine
           persist-credentials: false
       - name: Install test dependencies
