@@ -160,7 +160,7 @@ void dispatch(SDL_Event &e) {
       return;
     if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED ||
         (e.type == SDL_EVENT_KEY_DOWN &&
-         (e.key.key == SDLK_ESCAPE ||
+         ((e.key.key == SDLK_ESCAPE && !pane->editing()) ||
           (e.key.key == SDLK_W && (e.key.mod & SDL_KMOD_CTRL))))) {
       closeAuxiliary();
       return;
@@ -195,7 +195,7 @@ void dispatch(SDL_Event &e) {
   } else if (pending == Action::None) {
     if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
       requestQuit();
-    else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) {
+    else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !editor->testing()) {
       drop = e.drop.data;
       auto path = std::filesystem::u8path(drop);
       auto ext = path.extension().u8string();
@@ -242,14 +242,28 @@ template <class Client> void draw(SDL_Window *window, Canvas &c, Client &client)
   check(SDL_UpdateWindowSurface(window));
 }
 } // namespace
+bool playMouse(bool enabled) {
+  return window && SDL_SetWindowRelativeMouseMode(window, enabled);
+}
+bool playFullscreen(bool enabled) {
+  return window && SDL_SetWindowFullscreen(window, enabled);
+}
 bool auxiliaryOpen() { return aux != nullptr; }
 void openAuxiliary(const std::string &title, std::unique_ptr<AuxiliaryPane> next) {
   if (!window || !next)
     throw std::runtime_error("Editor window unavailable");
+  const bool tools = next->inspector();
+  if (aux && pane->inspector() != tools)
+    closeAuxiliary();
   if (!aux) {
-    aux = SDL_CreateWindow(title.c_str(), 960, 640, SDL_WINDOW_RESIZABLE);
+    aux = SDL_CreateWindow(title.c_str(), tools ? 306 : 960, tools ? 680 : 640,
+                           SDL_WINDOW_RESIZABLE);
     check(aux != nullptr);
-    SDL_SetWindowMinimumSize(aux, 480, 320);
+    SDL_SetWindowMinimumSize(aux, tools ? 252 : 480, tools ? 570 : 320);
+    if (tools) {
+      SDL_SetWindowMaximumSize(aux, 500, 4096);
+      SDL_StartTextInput(aux);
+    }
   } else {
     SDL_SetWindowTitle(aux, title.c_str());
     if (SDL_GetWindowFlags(aux) & SDL_WINDOW_MINIMIZED)
@@ -260,8 +274,11 @@ void openAuxiliary(const std::string &title, std::unique_ptr<AuxiliaryPane> next
   auxPainting = painting = true;
 }
 void closeAuxiliary() {
-  if (aux)
+  if (aux) {
+    if (SDL_TextInputActive(aux))
+      SDL_StopTextInput(aux);
     SDL_DestroyWindow(aux);
+  }
   aux = nullptr;
   pane.reset();
   auxFrame = {};

@@ -96,3 +96,13 @@ Call `editor_status` and check that `live` is true. The client and user share a 
 Use `marker_place` with coordinates `x`, `y`, `z` in metres. Supply a `kind` of `spawn` with `slot`, `waypoint` with `route`, or `destination` with a unique `number`. The heading is optional. Refresh `object_list` after changing markers.
 
 Simulation tools start from the current mission in memory. They use neutral player input for up to 30 seconds of trace or capture. They cannot verify a complete playthrough. Use `tools/list` to check availability in your build.
+
+## Mission checks and mod packages
+
+Read `mission_inspect` before changing settings. Use `mission_settings` with just the fields you want to change, for example `{"starts":2,"saveLimit":3}`. Run `mission_validate` to find start and route problems. A clean result still needs a playtest.
+
+In a private `--mcp-edit` session, save a mission copy with `mission_save` first. Put static GLB and PNG files in its project folder or the assets subfolder.
+
+1. Call `mod_inspect` to read the revision and available files. Use `offset` and `limit` for more results, up to 32 per page.
+2. Send the complete manifest with `mod_configure`. Include the revision, version, enabled flag, dependencies and overrides. Dependencies require a name and exact version. Each override supplies a numeric type and both model and texture filenames. Use an empty string for the unused file. If the manifest changed, inspect it again before retrying.
+3. Run `mod_check` for compilation warnings. Use `mod_package` to write a versioned ZIP alongside the saved copy. Existing archives are never replaced.

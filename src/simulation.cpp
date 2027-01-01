@@ -5,6 +5,7 @@
 
 #ifdef OPENBHD_ENGINE
 #include "session.hpp"
+#include "hud.hpp"
 #include "terrain_edits.hpp"
 
 namespace {
@@ -19,12 +20,60 @@ struct Scope {
 
 constexpr int maxTicks = 72000;
 constexpr double interval = .05;
+void dimensions(int width, int height) {
+  if (width < 64 || width > 3840 || height < 64 || height > 2160)
+    throw std::runtime_error(
+        "Capture dimensions must be between 64 by 64 and 3840 by 2160");
+}
+bhd::Action oneShot(const std::string &name) {
+  using A = bhd::Action;
+  static constexpr std::pair<const char *, A> actions[] = {
+      {"jump", A::Jump},       {"stand", A::Stand},   {"crouch", A::Crouch},
+      {"prone", A::Prone},     {"reload", A::Reload}, {"night", A::Night},
+      {"primary", A::Primary}, {"charge", A::Charge}, {"detonator", A::Detonator},
+      {"use", A::Use},         {"mount", A::Mount},   {"board", A::Board},
+      {"view", A::View}};
+  if (name.empty())
+    return A::Frame;
+  for (auto &item : actions)
+    if (name == item.first)
+      return item.second;
+  throw std::runtime_error("Unknown playtest action");
+}
+
 } // namespace
 
 struct Simulation::Impl final : bhd::EventRuntime::Observer {
   bhd::Terrain terrain;
   bhd::Session session;
   State state;
+  std::filesystem::path archive;
+  std::optional<bhd::Hud> hud;
+  std::string equipped;
+  bhd::Mission map;
+  void advance(const Input &input, bhd::Action action) {
+    ++state.tick;
+    auto c = session.input(action);
+    if (input.yaw != 0) {
+      c.heading = std::fmod(c.heading + std::remainder(input.yaw, 360.), 360.);
+      if (c.heading < 0)
+        c.heading += 360.;
+    }
+    if (input.pitch != 0)
+      c.pitch = std::clamp(c.pitch + input.pitch, -45., 45.);
+    if (action != bhd::Action::Frame) {
+      session.apply(terrain, c);
+      c = session.input(bhd::Action::Frame);
+    }
+    c.dt = interval;
+    c.forward = input.forward;
+    c.right = input.right;
+    c.lean = input.lean;
+    c.held = input.held;
+    c.pressed = input.pressed;
+    c.sight = input.sight;
+    session.apply(terrain, c);
+  }
   int breakpoint = -1;
   std::deque<std::pair<int, int>> history;
 
@@ -35,9 +84,7 @@ struct Simulation::Impl final : bhd::EventRuntime::Observer {
       e.tests.clear();
     e.tests += pass ? '1' : '0';
   }
-  void pending(size_t index, double due) override {
-    state.events.at(index).due = due;
-  }
+  void pending(size_t index, double due) override { state.events.at(index).due = due; }
   void fired(size_t index) override {
     auto &e = state.events.at(index);
     e.due = -1;
@@ -59,6 +106,11 @@ struct Simulation::Impl final : bhd::EventRuntime::Observer {
     state.y = player.y;
     state.z = player.z;
     state.health = player.health;
+    state.heading = player.heading;
+    state.pitch = session.pitch;
+    state.ammo = session.rifle.magazine;
+    state.aim = session.rifle.aim;
+    state.night = session.scene.nightVision;
     state.carrier = player.carrier;
     state.ended = session.ended() || state.tick >= maxTicks;
     state.result = int(events.result);
@@ -80,16 +132,14 @@ struct Simulation::Impl final : bhd::EventRuntime::Observer {
 };
 
 bhd::Mission Simulation::snapshot(const std::filesystem::path &game,
-                                  const std::string &base,
-                                  const editor::Document &doc,
+                                  const std::string &base, const editor::Document &doc,
                                   const std::string &script,
                                   const std::vector<uint8_t> &land, int start) {
   if (doc.bytes().empty() || start < 1 || start > 4 || doc.events() > 4096)
     throw std::runtime_error(
         "Choose a mission with at most 4096 events and a start from 1 to 4");
   if (script.size() > 1024 * 1024 || script.find('\0') != std::string::npos)
-    throw std::runtime_error(
-        "Expected a WAC script up to 1 MiB without NUL bytes");
+    throw std::runtime_error("Expected a WAC script up to 1 MiB without NUL bytes");
   if (land.size() > bhd::TerrainEdits::maxSize)
     throw std::runtime_error("Landscape edits exceed the preview limit");
   auto codes = bhd::catalog(game);
@@ -107,16 +157,25 @@ bhd::Mission Simulation::snapshot(const std::filesystem::path &game,
   return mission;
 }
 
-void Simulation::begin(const std::filesystem::path &game,
-                       const std::string &base, const editor::Document &doc,
-                       const std::string &script,
-                       const std::vector<uint8_t> &land, int start) {
+void Simulation::begin(const std::filesystem::path &game, const std::string &base,
+                       const editor::Document &doc, const std::string &script,
+                       const std::vector<uint8_t> &land, int start,
+                       const std::vector<uint8_t> &models) {
+  if (models.size() > 64 * 1024 * 1024)
+    throw std::runtime_error("Model overrides exceed 64 MiB");
   auto mission = snapshot(game, base, doc, script, land, start);
+  mission.modelEdits = models;
   auto next = std::make_unique<Impl>();
   next->state.events.resize(mission.events.size());
   next->terrain = bhd::loadTerrain(game, mission);
   Scope scope(next.get());
   next->session.begin(game, mission, next->terrain, false);
+  next->archive = game / "localres.pff";
+  // Use live positions for the minimap. Keep just the metadata the HUD needs.
+  next->map.title = mission.title;
+  next->map.actorStart = mission.actorStart;
+  next->map.mapZoom = mission.mapZoom;
+  next->map.reverseNorth = mission.reverseNorth;
   next->inspect();
   impl = std::move(next);
 }
@@ -137,11 +196,10 @@ const Simulation::State &Simulation::step(int ticks, int breakpoint) {
   s.breakpoint = breakpoint;
   s.state.hit = false;
   try {
-    for (int i = 0; i < ticks && !s.state.hit && !s.session.ended() &&
-                    s.state.tick < maxTicks;
+    for (int i = 0;
+         i < ticks && !s.state.hit && !s.session.ended() && s.state.tick < maxTicks;
          ++i) {
-      ++s.state.tick;
-      s.session.apply(s.terrain, s.session.input(bhd::Action::Frame, interval));
+      s.advance({}, bhd::Action::Frame);
     }
     s.inspect();
     return s.state;
@@ -166,35 +224,82 @@ std::optional<Simulation::Actor> Simulation::watch(int ssn) const {
 }
 std::vector<uint32_t> Simulation::capture(int width, int height) {
   state();
-  if (width < 64 || width > 3840 || height < 64 || height > 2160)
-    throw std::runtime_error(
-        "Capture dimensions must be between 64 by 64 and 3840 by 2160");
+  dimensions(width, height);
   std::vector<uint32_t> pixels(size_t(width) * height);
   auto &s = impl->session;
-  s.scene.draw(impl->terrain, s.player, s.pitch, 1., width, height,
-               pixels.data());
+  s.scene.draw(impl->terrain, s.player, s.pitch, 1., width, height, pixels.data());
   for (auto &pixel : pixels)
     pixel |= 0xff000000;
   return pixels;
 }
 
+void Simulation::play(const Input &input) {
+  state();
+  for (int v : {input.forward, input.right, input.lean})
+    if (v < -1 || v > 1)
+      throw std::runtime_error("Movement input must be -1, 0 or 1");
+  if (!std::isfinite(input.yaw) || !std::isfinite(input.pitch))
+    throw std::runtime_error("Invalid camera delta");
+  auto action = oneShot(input.action);
+  auto &s = *impl;
+  if (s.state.ended)
+    return;
+  Scope scope(&s);
+  s.breakpoint = -1;
+  s.state.hit = false;
+  try {
+    s.advance(input, action);
+    s.inspect();
+  } catch (...) {
+    stop();
+    throw;
+  }
+}
+void Simulation::render(std::vector<uint32_t> &pixels, int width, int height) {
+  state();
+  dimensions(width, height);
+  auto &implState = *impl;
+  auto &session = implState.session;
+  auto &scene = session.scene;
+  auto &gun = session.rifle;
+  auto &player = session.player;
+  auto &terrain = implState.terrain;
+  if (!implState.hud || implState.equipped != gun.profile.primary) {
+    implState.hud.emplace(implState.archive, gun.profile);
+    implState.equipped = gun.profile.primary;
+  }
+  pixels.resize(size_t(width) * height);
+  auto angle = gun.angle(session.pitch);
+  scene.draw(terrain, player, angle, gun.zoom(), width, height, pixels.data(),
+             gun.reload / bhd::Rifle::reloadTime);
+  implState.hud->draw(pixels.data(), width, height, implState.map, player, terrain, gun,
+                      scene.status, &scene.positions(), scene.waypoint(), scene.world(),
+                      scene.gunPrompt(player, angle),
+                      scene.friendlyInSight(terrain, player, angle),
+                      scene.slot() == bhd::Scene::Slot::Primary ? -1 : scene.charges(),
+                      scene.slot() == bhd::Scene::Slot::Detonator);
+  for (auto &pixel : pixels)
+    pixel |= 0xff000000;
+}
 #else
 struct Simulation::Impl {};
 namespace {
 [[noreturn]] void unavailable() {
-  throw std::runtime_error(
-      "Build with OPENBHD_ENGINE to use mission simulation");
+  throw std::runtime_error("Build with OPENBHD_ENGINE to use mission simulation");
 }
 } // namespace
 void Simulation::begin(const std::filesystem::path &, const std::string &,
                        const editor::Document &, const std::string &,
-                       const std::vector<uint8_t> &, int) {
+                       const std::vector<uint8_t> &, int,
+                       const std::vector<uint8_t> &) {
   unavailable();
 }
 const Simulation::State &Simulation::state() const { unavailable(); }
 const Simulation::State &Simulation::step(int, int) { unavailable(); }
 std::optional<Simulation::Actor> Simulation::watch(int) const { unavailable(); }
 std::vector<uint32_t> Simulation::capture(int, int) { unavailable(); }
+void Simulation::play(const Input &) { unavailable(); }
+void Simulation::render(std::vector<uint32_t> &, int, int) { unavailable(); }
 #endif
 
 Simulation::Simulation() = default;

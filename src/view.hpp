@@ -63,6 +63,7 @@ class View {
     std::function<uint32_t(int,int,uint32_t)> groundMaterial;
     bool top = false, wire = false, grid = false, markers = true;
     bool minimap = false, split = false;
+    int mapCorner = 0;
     bool show[4] = {true, true, true, true};
     bool inMap(int px, int py) const {
         return minimap && px >= mapX && px < mapX + mapSize && py >= mapY && py < mapY + mapSize;

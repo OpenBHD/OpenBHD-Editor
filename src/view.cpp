@@ -670,8 +670,8 @@ void View::draw(Canvas &out, int l, int t, int width, int height, const editor::
 
 void View::overview(Canvas &out, const editor::Document &doc, int selected) {
     mapSize = std::clamp(std::min(w, h) / 4, 100, 212);
-    mapX = left + w - mapSize - 10;
-    mapY = upper + 10;
+    mapX = left + (mapCorner < 2 ? w - mapSize - 10 : 10);
+    mapY = upper + (mapCorner == 1 || mapCorner == 2 ? h - mapSize - 10 : 10);
     mapScale = std::clamp(distance * 5., 140., 1500.) / mapSize;
     int center = mapSize / 2;
     auto pixel = [&](int i, int j) -> Color & { return out.pixels[(mapY + j) * out.w + mapX + i]; };

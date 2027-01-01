@@ -35,7 +35,7 @@ Report the editor revision, platform, driver, campaign code and steps to reprodu
 
 | Linux software suite | Lines | Functions | Branches |
 | --- | ---: | ---: | ---: |
-| Installed campaigns and synthetic projects | 88.44% | 91.52% | 70.36% |
+| Installed campaigns and synthetic projects | 88.61% | 91.92% | 70.70% |
 
 The installed campaign run enforces 85% line coverage for the instrumented editor source. The public workflow runs without game data. These numbers exclude graphics drivers, the separate GPU builds, test code, the campaign export helper and the OpenBHD engine. They measure code execution, not mission completion.
 
@@ -62,3 +62,9 @@ gprof -b "$work/orbit" "$work"/profile.*
 ```
 
 The first pass turns the camera half a degree per frame. The second keeps it still to measure redraw cost with a warm cache. Compare median and 95th percentile frame times on the same machine. Peak memory covers the whole process, including campaign import. The disk counter measures blocks written by the process up to each sample.
+
+## Interactive playtest check
+
+Open BH01, move an object without saving and start with F7. Verify the change, then press P and leave the window idle. The clock and frame should stay fixed. F10 should advance the clock by 50 ms. Press F11 and check that the view fills the display when you resume. Switch to another window and return. The test should be paused with the pointer released.
+
+Restart with F6, stop with Shift+F5 and check that the unsaved edit is still present. Repeat from the editor with Shift+F7. After stopping, verify the original window size and position.

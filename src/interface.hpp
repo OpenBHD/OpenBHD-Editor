@@ -2,12 +2,14 @@
 #include "areas.hpp"
 #include "debugger.hpp"
 #include "versions.hpp"
+#include "mod_manager.hpp"
 #include "cinema.hpp"
 #include "navigation.hpp"
 #include "weather.hpp"
 #include "metrics.hpp"
 #include "audio.hpp"
 #include "bindings.hpp"
+#include "toolbar.hpp"
 #include "camera.hpp"
 #include "compound.hpp"
 #include "events.hpp"
@@ -15,6 +17,7 @@
 #include "model.hpp"
 #include "paint.hpp"
 #include "profile.hpp"
+#include "preview_play.hpp"
 #include "scene_tools.hpp"
 #include "texture.hpp"
 #include "appearance.hpp"
@@ -26,6 +29,7 @@
 #include <cmath>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 namespace fs = std::filesystem;
@@ -56,23 +60,28 @@ struct Editor : App {
   Areas areas;
   Debugger debugger;
   Versions versions;
+  ModManager modManager;
   Cinema cinema;
   Navigation navigation;
   WeatherPanel weather;
   Metrics metrics;
   bool layoutPending = false;
   void flushLayout();
+  PlaySession play;
+  bool testing() const override { return play.visible(); }
   bool animating() const override {
-    return (modeling && model.playing()) || cinema.playing() || debugger.playing();
+    return play.playing() || (modeling && model.playing()) || cinema.playing() || debugger.playing();
   }
   void advance() override {
-    if (modeling)
+    if (play.visible()) play.advance();
+    else if (modeling)
       model.tick();
     else
       debugger.tick();
   }
   void finish() override {
     flushLayout();
+    play.close();
     debugger.close();
   }
   bool areaPanel = false, creating = false;
@@ -124,7 +133,24 @@ struct Editor : App {
   void filterCommands();
   void drawFind();
   void findEvent(const SDL_Event &);
-  void menus(int left);
+  struct MissionPanel {
+    bool open = false, review = false, replace = false;
+    int field = 0;
+    int choice = -1;
+    SDL_Rect popup{};
+    string values[7], error;
+    editor::Review report;
+  } missionPanel;
+  void openMissionPanel(bool review);
+  void drawMissionPanel();
+  void missionPanelEvent(const SDL_Event &);
+  void stepSetting(int direction);
+  int menuBar();
+  void menus();
+  std::vector<SDL_Rect> menuHeads, menuRows;
+  int menuRow = -1;
+  void selectMenu(int, bool keyboard);
+  bool menuEvent(const SDL_Event &);
   Appearance appearance;
   Palette savedPalette = colors[0];
   string base;
@@ -133,6 +159,9 @@ struct Editor : App {
   bool boxing = false, searching = false, library = false;
   string query;
   int placing = -1;
+  int category = 0, treeMaxScroll = 0;
+  bool objectTree = false, revealObject = false, doubleClick = false;
+  std::map<std::pair<int, int>, bool> treeBranches;
   void objectList(int y, int bottom);
   void pickGroup();
   void select(int index, bool extend);
@@ -155,11 +184,36 @@ struct Editor : App {
   double startX = 0, startY = 0, ox = 0, oy = 0, oz = 0, heading = 0;
   int downX = 0, downY = 0;
   Bindings bindings;
+  Toolbar toolbarConfig;
   Learn learn;
   static constexpr int bar = 66;
   int side = 260, preferredSide = 260, propertyPage = 0;
   bool splitting = false;
   bool resizing = false, swapSections = false;
+  bool panelRight = false, panelHidden = false, panelDetached = false;
+  bool docked() const { return !panelHidden && !panelDetached; }
+  bool inspectorInput(const SDL_Event &);
+  bool gridCollapsed = false, showCollapsed = false, mapShown = false;
+  int mapCorner = 0;
+  int viewportLeft() const { return !docked() ? 0 : panelRight ? 3 : side; }
+  int viewportRight() const { return !docked() ? width : width - (panelRight ? side : 3); }
+  int panelOrigin() const { return panelRight && !panelDetached ? width - side + 4 : 0; }
+  bool inViewport(int x, int y) const {
+    return x >= viewportLeft() && x < viewportRight() && y >= bar && y < height - 27;
+  }
+  bool inPanel(int x, int y) const {
+    return docked() && y >= bar && y < height - 27 &&
+           (panelRight ? x >= width - side && x < width : x >= 0 && x < side);
+  }
+  bool onPanelGrip(int x, int y) const {
+    return inPanel(x,y) && (panelRight ? x < width - side + 7 : x >= side - 7);
+  }
+  void showPanel() {
+    if (panelHidden) {
+      panelHidden = false;
+      writeLayout();
+    }
+  }
   int gridIndex = 3, snapIndex = 2;
   static constexpr int grids[] = {1, 2, 5, 10, 20, 50, 100, 200, 500};
   static constexpr double snaps[] = {.25, .5, 1, 2, 5, 10, 20, 50, 100};
@@ -195,7 +249,7 @@ struct Editor : App {
   void focus();
   void reset();
   bool dirty() const override {
-    return navigation.dirty() || cinema.dirty() || (areaPanel && areas.dirty()) || compounds.dirty() ||
+    return modManager.dirty() || navigation.dirty() || cinema.dirty() || (areaPanel && areas.dirty()) || compounds.dirty() ||
            (eventPanel && events.dirty()) || view.landDirty() || doc.dirty() ||
            script.dirty() || (field >= 0 && !entry.empty());
   }

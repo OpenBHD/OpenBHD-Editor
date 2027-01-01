@@ -17,6 +17,18 @@ void Editor::readLayout() {
     gridIndex = g;
     snapIndex = n;
     snap = s;
+    // Old layouts end after the five grid and panel settings.
+    int corner;
+    bool right, hidden, mini, gridFold, showFold;
+    if (f >> right >> hidden >> corner >> mini >> gridFold >> showFold && corner >= 0 &&
+        corner < 4) {
+      panelRight = right;
+      panelHidden = hidden;
+      view.mapCorner = mapCorner = corner;
+      view.minimap = mapShown = mini;
+      gridCollapsed = gridFold;
+      showCollapsed = showFold;
+    }
   }
 }
 void Editor::writeLayout() { layoutPending = true; }
@@ -30,7 +42,10 @@ void Editor::flushLayout() {
     writeAtomic(prefs.parent_path() / "layout.txt",
                 to_string(preferredSide) + " " + to_string(swapSections) + " " +
                     to_string(gridIndex) + " " + to_string(snapIndex) + " " +
-                    to_string(snap) + "\n");
+                    to_string(snap) + " " + to_string(panelRight) + " " +
+                    to_string(panelHidden) + " " + to_string(mapCorner) + " " +
+                    to_string(mapShown) + " " + to_string(gridCollapsed) + " " +
+                    to_string(showCollapsed) + "\n");
   } catch (const std::exception &) {
     notice = "Layout changed for this session only";
   }
@@ -89,19 +104,38 @@ void Editor::changePage(int page) {
 }
 void Editor::sidebar(int bottom) {
   const int right = side - 14, half = (right - 10) / 2;
-  rect(side - 5, bar, 1, bottom - bar, p.line);
-  for (int y = bottom / 2 - 15; y < bottom / 2 + 16; y += 5)
-    rect(side - 4, y, 3, 2, p.muted);
-  auto groupBox = [&](int y, string title) {
+  const int origin = panelOrigin();
+  const int top = panelDetached ? 0 : bar;
+  if (!panelDetached) {
+    const int edge = panelRight ? width - side + 4 : side - 5;
+    rect(edge, bar, 1, bottom - bar, p.line);
+    for (int y = (bar + bottom) / 2 - 15; y < (bar + bottom) / 2 + 16; y += 5)
+      rect(panelRight ? edge - 3 : edge + 1, y, 3, 2, p.muted);
+  }
+  auto groupBox = [&](int y, bool grid) {
+    const string title = grid ? "Grid" : "Show";
+    bool folded = grid ? gridCollapsed : showCollapsed;
     int gap = c->width(title, true) + 10;
-    rect(8, y, 9, 1, p.line);
-    rect(17 + gap, y, right - 15 - gap, 1, p.line);
-    rect(8, y, 1, 73, p.line);
-    rect(right + 2, y, 1, 73, p.line);
-    rect(8, y + 73, right - 5, 1, p.line);
-    label(22, y - 8, title, p.text, true);
+    rect(origin + 8, y, 9, 1, p.line);
+    rect(origin + 17 + gap, y, right - 42 - gap, 1, p.line);
+    rect(origin + right - 3, y, 6, 1, p.line);
+    if (!folded) {
+      rect(origin + 8, y, 1, 73, p.line);
+      rect(origin + right + 2, y, 1, 73, p.line);
+      rect(origin + 8, y + 73, right - 5, 1, p.line);
+    }
+    label(origin + 22, y - 8, title, p.text, true);
+    drawIcon(*c, folded ? "Increase" : "Decrease", origin + right - 22, y - 8, p.text);
+    SDL_Rect header{origin + 8, y - 9, right - 5, 18};
+    hints.push_back({header, (folded ? "Expand " : "Collapse ") + title});
+    hits.push_back({header, [this, grid] {
+                      auto &collapsed = grid ? gridCollapsed : showCollapsed;
+                      collapsed = !collapsed;
+                      writeLayout();
+                    }});
   };
   auto toggle = [&](int x, int y, string name, string cmd, bool on) {
+    x += origin;
     rect(x, y + 4, 15, 15, p.field);
     frame(x, y + 4, 15, 15, true);
     if (on)
@@ -111,44 +145,48 @@ void Editor::sidebar(int bottom) {
     learn.target(cmd, box);
     hits.push_back({box, [this, cmd] { action(cmd); }});
   };
-  int a = bar + 15, b = a + 89;
-  if (swapSections)
-    std::swap(a, b);
-  groupBox(a, "Grid");
-  groupBox(b, "Show");
-  toggle(17, a + 12, "View", "Grid", view.grid);
-  toggle(17, a + 40, "Snap", "Snap", snap);
-  for (int i = 0; i < 2; ++i) {
-    int y = a + 11 + 28 * i;
-    string value = i ? (snapIndex == 0   ? "0.25"
-                        : snapIndex == 1 ? "0.5"
-                                         : to_string(int(snaps[snapIndex])))
-                     : to_string(grids[gridIndex]);
-    label(right - 111, y + 4, value + " m", p.text);
-    for (int j = 0; j < 2; ++j) {
-      int x = right - 54 + j * 25;
-      string cmd = j ? "Increase" : "Decrease";
-      bool enabled = (i ? snapIndex : gridIndex) != (j ? 8 : 0);
-      button(x, y, 24, 24, "", cmd, false, enabled);
-      if (enabled)
-        hits.back().click = [this, i, j] {
-          (i ? snapIndex : gridIndex) += j ? 1 : -1;
-          if (i)
-            snap = true;
-          else
-            view.grid = true;
-          writeLayout();
-        };
+  const int gridSpan = gridCollapsed ? 26 : 89, showSpan = showCollapsed ? 26 : 89;
+  const int a = top + 15 + (swapSections ? showSpan : 0);
+  const int b = top + 15 + (swapSections ? 0 : gridSpan);
+  groupBox(a, true);
+  groupBox(b, false);
+  if (!gridCollapsed) {
+    toggle(17, a + 12, "View", "Grid", view.grid);
+    toggle(17, a + 40, "Snap", "Snap", snap);
+    for (int i = 0; i < 2; ++i) {
+      int y = a + 11 + 28 * i;
+      string value = i ? (snapIndex == 0   ? "0.25"
+                          : snapIndex == 1 ? "0.5"
+                                           : to_string(int(snaps[snapIndex])))
+                       : to_string(grids[gridIndex]);
+      label(origin + right - 111, y + 4, value + " m", p.text);
+      for (int j = 0; j < 2; ++j) {
+        int x = origin + right - 54 + j * 25;
+        string cmd = j ? "Increase" : "Decrease";
+        bool enabled = (i ? snapIndex : gridIndex) != (j ? 8 : 0);
+        button(x, y, 24, 24, "", cmd, false, enabled);
+        if (enabled)
+          hits.back().click = [this, i, j] {
+            (i ? snapIndex : gridIndex) += j ? 1 : -1;
+            if (i)
+              snap = true;
+            else
+              view.grid = true;
+            writeLayout();
+          };
+      }
     }
   }
-  toggle(17, b + 12, "Vehicles", "Vehicles", view.show[0]);
-  toggle(17 + half, b + 12, "Buildings", "Buildings", view.show[1]);
-  toggle(17, b + 40, "Starts", "Mission markers", view.show[2]);
-  toggle(17 + half, b + 40, "People", "People", view.show[3]);
-  int y = bar + 181, third = (right - 14) / 3;
-  button(10, y, third, 26, "Info", "Info", !list);
-  button(12 + third, y, third, 26, "Objects", "Objects", list && !library);
-  button(14 + 2 * third, y, third, 26, "Library", "Library", list && library);
+  if (!showCollapsed) {
+    toggle(17, b + 12, "Vehicles", "Vehicles", view.show[0]);
+    toggle(17 + half, b + 12, "Buildings", "Buildings", view.show[1]);
+    toggle(17, b + 40, "Starts", "Mission markers", view.show[2]);
+    toggle(17 + half, b + 40, "People", "People", view.show[3]);
+  }
+  int y = top + 3 + gridSpan + showSpan, third = (right - 14) / 3;
+  button(origin + 10, y, third, 26, "Info", "Info", !list);
+  button(origin + 12 + third, y, third, 26, "Objects", "Objects", list && !library);
+  button(origin + 14 + 2 * third, y, third, 26, "Library", "Library", list && library);
   y += 34;
   if (list) {
     objectList(y, bottom);
@@ -156,12 +194,12 @@ void Editor::sidebar(int bottom) {
   }
   if (selected()) {
     const auto &o = object();
-    label(12, y, editor::modelName(o), p.text, true, right - 14);
-    label(12, y + 19, "SSN " + to_string(o.id) + "     Type " + to_string(o.type),
-          p.muted);
+    label(origin + 12, y, editor::modelName(o), p.text, true, right - 14);
+    label(origin + 12, y + 19,
+          "SSN " + to_string(o.id) + "     Type " + to_string(o.type), p.muted);
     y += 43;
-    button(10, y, half - 1, 25, "Object", "Object fields", propertyPage == 0);
-    button(11 + half, y, half - 1, 25, "Behavior", "Behavior fields",
+    button(origin + 10, y, half - 1, 25, "Object", "Object fields", propertyPage == 0);
+    button(origin + 11 + half, y, half - 1, 25, "Behavior", "Behavior fields",
            propertyPage == 1);
     y += 29;
     const char *names[] = {"East X",
@@ -189,8 +227,8 @@ void Editor::sidebar(int bottom) {
                     : i == 3
                         ? to_string(o.heading)
                         : to_string(doc.property(sel, propertyAt(i, o.type == 6001)));
-      label(13, y + (h - 16) / 2, names[i], p.muted);
-      int x = half + 1, w = right - x;
+      label(origin + 13, y + (h - 16) / 2, names[i], p.muted);
+      int x = origin + half + 1, w = right - half - 1;
       rect(x, y, w, h - 1, field == i ? p.active : p.field);
       frame(x, y, w, h - 1, true);
       label(x + 6, y + (h - 16) / 2, field == i ? entry + "_" : text,
@@ -203,7 +241,8 @@ void Editor::sidebar(int bottom) {
   }
   int i = 0;
   for (string s : {"Focus", "Ground", "Copy", "Paste", "Duplicate", "Delete"}) {
-    button(10 + i % 2 * (half + 1), bottom - 87 + i / 2 * 29, half - 1, 26, s, s, false,
+    button(origin + 10 + i % 2 * (half + 1), bottom - 87 + i / 2 * 29, half - 1, 26, s,
+           s, false,
            s == "Paste" ? doc.canPaste() : selected() && (s != "Ground" || hasScene));
     ++i;
   }
@@ -228,6 +267,7 @@ void Editor::loadSettings(bool welcome) {
         game = rememberedGame = path;
     }
   }
+  toolbarConfig.load(prefs);
   bindings.load(prefs);
   learn.start(prefs, welcome);
   savedPalette = appearance.load(theme, prefs);

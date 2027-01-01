@@ -21,17 +21,39 @@ In **Info**, choose **Object** for position and assignments. Player starts store
 
 ## Arrange the workspace
 
-Drag the divider beside the inspector. Double-click it to reset its width. Choose **Swap Grid and Show** in **View** to reverse those groups. The editor saves the inspector width, group order and snapping preferences locally.
+Drag the divider beside the inspector. Double-click it to reset its width. Choose **Swap Grid and Show** in **Window** to reverse those groups. The editor saves the inspector width, group order and snapping preferences locally.
 
 **Split vertically** places a map and perspective camera side by side. **Split horizontally** stacks them. Drag the divider to resize, double-click to center it or choose **Split view** to return to one pane. The two panes share a target.
 
-For a different target choose **Pop out camera** or **Pop out map** under **Camera**. The second window has independent navigation and a shared selection. Use Esc or Ctrl+W in that window to close it. Only one extra scene window can be open.
+For a different target choose **Pop out camera** or **Pop out map** under **Window**. The second window has independent navigation and a shared selection. Use Esc or Ctrl+W in that window to close it. Choose **Pop out tools** for a separate inspector instead. The camera and inspector share one extra window. Right-click the toolbar to add, remove or reorder commands.
 
 Use **Ctrl+1** through **Ctrl+3** to bookmark viewpoints and **1** through **3** to recall them in the same mission. In **Help**, choose **Controls** to reassign shortcuts or adjust camera speed. Press Enter to capture a key and Ctrl+Enter to apply.
 
+## Playtest a mission
+
+Open a campaign or a copy linked to its map. Choose **Mission**, then **General information** to edit the title, environment and player starts. Run **Validate mission** in **Tools** to catch overlapping starts, duplicate serials and missing routes.
+
+Press **F7** for a viewport test or **Shift+F7** for fullscreen. The test takes a snapshot of your current mission, terrain, script and model replacements. It starts at slot one. Choose another available start in the side panel to restart there. Playing leaves your edits intact.
+
+![Testing a mounted gun in Marka Breakdown](playtest.webp)
+
+| Action | Default controls |
+| --- | --- |
+| Look and move | Click inside the view, then move the mouse and use WASD. Cursor keys also turn the camera. |
+| Fire and aim | Left and right mouse buttons |
+| Jump, crouch, prone, stand | Space, C, Z, X |
+| Lean, reload, night vision | Q and E, R, N |
+| Use, mount, board, change view | F, G, B, V |
+| Pause or resume | P or Pause. Switching away also pauses. |
+| Advance one simulation tick | F10 while paused |
+| Restart, toggle fullscreen | F6, F11 |
+| Return to editing | Shift+F5. Esc releases a captured pointer and pauses. Press Esc again to stop. |
+
+The preview uses the native simulation and a software renderer, even when the editing view uses Vulkan. It runs without audio or other players. Save and use **F5** to launch the separate client.
+
 ## Terrain and water
 
-Use the plus and minus controls to adjust the visible grid and snapping interval separately. Select **Raise** or **Lower** under **Terrain**, then click the ground. Use the bracket keys to adjust brush radius. Esc ends sculpting. Water controls change the waterline in half-metre increments.
+Use the plus and minus controls to adjust the visible grid and snapping interval separately. Select **Raise** or **Lower** under **Scene**, then click the ground. Use the bracket keys to adjust brush radius. Esc ends sculpting. Water controls change the waterline in half-metre increments.
 
 **Undo terrain** and **Redo terrain** are separate from object history. Check the coastline from above and in perspective before saving. Ripples and lighting are preview effects. The terrain file stores elevation, water level and paint layers.
 
@@ -43,19 +65,19 @@ Run **Tools** then **Benchmark** at the same window size and camera position whe
 
 ## Build a mission
 
-Open a campaign map, then choose **File** and **New**. Enter a title. The new mission keeps that map and one start. The original objects remain available in **Library**. Choose **Tools** and set the number of player starts. Check each position for walls, steep ground and water. Extra starts alone do not make a single-player script work in co-op.
+Open a campaign map, then choose **File** and **New**. Enter a title. The new mission keeps that map and one start. The original objects remain available in **Library**. Choose **Mission** and set the number of player starts. Check each position for walls, steep ground and water. Extra starts alone do not make a single-player script work in co-op.
 
 Select a group and open **Scene tools**. Adjust its position or heading together. To reuse a building compound, give the selection a name and choose **Store**. Choose **Place** to stamp a copy. Save the mission to keep the library in the companion `.compounds` file.
 
 For a road or fence, pick a piece, set spacing and choose **Draw**. Click the ground at each bend. Backspace removes the last bend. Check the preview before choosing **Place line**. Undo removes the line as a group.
 
-Choose **Place marker** under **Tools**. For a player start, choose an existing slot to move it or the next slot to add a player. For a waypoint, set the route, arrival radius and loop option. For a destination, choose an unused number and enter the effect name if needed. Choose **Pick location** and click the ground. Esc cancels placement.
+Choose **Place marker** under **Scene**. For a player start, choose an existing slot to move it or the next slot to add a player. For a waypoint, set the route, arrival radius and loop option. For a destination, choose an unused number and enter the effect name if needed. Choose **Pick location** and click the ground. Esc cancels placement.
 
 Open **Areas** to edit the boundaries used by mission triggers. In **Events**, check the area number, conditions and actions. **Ctrl+E** opens the mission script. Save before testing in the client.
 
 ## Paint the landscape
 
-Choose **Terrain brush** under **Terrain**. Start with a small radius and low strength. Lower hardness to soften the edge. Use a square footprint for foundations. Raise or lower the ground, flatten a building pad to a target elevation, then smooth the approach.
+Choose **Terrain brush** under **Scene**. Start with a small radius and low strength. Lower hardness to soften the edge. Use a square footprint for foundations. Raise or lower the ground, flatten a building pad to a target elevation, then smooth the approach.
 
 Use **Paint** to tint the ground. Shift-click to sample a color. For a repeating surface, select a texture layer, choose a preset or paste a PNG from the clipboard. Adjust the repeat distance and check the result close up. Changing a layer's tile affects every patch painted with it. Undo terrain reverses a stroke. Keep the `.land` file with the mission.
 
@@ -73,7 +95,7 @@ Open [Navigation](navigation.md) to inspect the AIN graph. Select a junction and
 
 ## Edit a mesh
 
-Use **Model viewer** to inspect a selected object. Use **New model** or drop a file or folder into the editor. The [model guide](model.md) covers supported formats, mesh operations and materials. Check the up axis, normals and scale. Use the UV checker before exporting.
+In **Assets**, use **Model viewer** to inspect a selected object. Use **New model** or drop a file or folder into the editor. The [model guide](model.md) covers supported formats, mesh operations and materials. Check the up axis, normals and scale. Use the UV checker before exporting.
 
 Scrub the timeline to frame zero and choose **Set key**. Move to another frame and change position, yaw or scale. Press Space to play. The ten-second track runs at 20 frames per second. Export a new OBJ and reopen it to check the result. The editor stores rigid keyframes in OBJ comments. Other applications may ignore or strip them. Skeletal animation and MTL files are unsupported.
 
@@ -81,7 +103,7 @@ See [Textures and dialogue](media.md) for paint controls, PBR maps and voice rec
 
 ## Cameras and dialogue
 
-In **Tools**, choose **Cinematics**. Select **Introduction** or **Victory** and add a camera. Move to the next viewpoint, add a second camera and adjust the shot duration. Press Space to preview. Use **Mission cues** for timed or event-driven dialogue. Set the subtitle and voice filename, then choose **Listen** to check the recording. Save the mission to keep the `.cine` file. Copy referenced WAV files with the project.
+In **Mission**, choose **Cinematics**. Select **Introduction** or **Victory** and add a camera. Move to the next viewpoint, add a second camera and adjust the shot duration. Press Space to preview. Use **Dialogue** for timed or event-driven dialogue. Set the subtitle and voice filename, then choose **Listen** to check the recording. Save the mission to keep the `.cine` file. Copy referenced WAV files with the project.
 
 ## Keep local versions
 
@@ -94,3 +116,14 @@ Local history is off by default. Install Git on Linux or Git for Windows to use 
 Closing the panel turns tracking off. Checkpoints are manual. Git reuses identical file contents and stores revisions under the editor's local settings folder. Each mission path has its own history. Moving the mission or saving under a new name starts a separate history. The list shows the latest 100 revisions. Older versions still take space. Keep a backup on another device.
 
 Keep assets beside the mission or one level down in `assets`. Choose up to 64 PNG, BMP, TGA, GLB, OBJ, PLY, STL or WAV files. The limits are 64 MiB per file and 256 MiB per checkpoint. Avoid editing the files in another application while creating a checkpoint.
+
+## Package a mod
+
+Save a mission copy first. Put a static GLB model or a PNG texture beside the BMS or inside its `assets` folder. Open **Mod manager** under **Assets** and click **Refresh**.
+
+1. Select the object type, choose a model or texture and click **Set**. The replacement affects every instance of that type in OpenBHD. The original collision shape stays in use.
+2. Add any required projects and check their versions. Click **Check** to review the load order and fix missing files or dependency cycles.
+3. Choose **Save project** to write the `.mod.json` file. Press **F7** in the editor to inspect the result. Test close up and at a distance.
+4. Save the mission again if you changed it. Choose **Export ZIP** in the manager. Increase the project version for each new archive. Existing files stay intact.
+
+Classic uses a [separate export](classic.md). Its client cannot load OpenBHD model replacements.

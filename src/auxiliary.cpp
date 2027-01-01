@@ -179,3 +179,122 @@ void openSceneWindow(Editor &editor, bool top) {
     throw std::runtime_error("Open a mission first");
   openAuxiliary("OpenBHD Camera", makeCameraPane(editor, top));
 }
+
+namespace {
+bool inspectorBlocked(const Editor &e) {
+  return !e.loaded() || e.menu >= 0 || e.modManager.visible() || e.missionPanel.open ||
+         e.navigation.visible() || e.cinema.visible() || e.versions.visible() ||
+         e.debugger.visible() || e.markerDialog || e.creating || e.areaPanel ||
+         e.toolbarConfig.visible() || e.bindings.visible() || e.audio || e.texture ||
+         e.modeling || e.findPanel || e.profile.running() || e.eventPanel ||
+         e.appearance.visible() || e.scripting || e.choosing || e.learn.visible() ||
+         e.weather.visible() || e.drag || e.boxing || e.splitting || e.resizing;
+}
+
+// The main editor owns all document, selection and input state. Only the
+// raster target and hit lists switch while painting the tool window.
+class InspectorPane final : public AuxiliaryPane {
+  Editor &editor;
+  std::vector<Hit> hits;
+  std::vector<Editor::Hint> hints;
+  struct Target {
+    InspectorPane &pane;
+    Canvas *previous;
+    int width;
+    Palette colors;
+    Target(InspectorPane &pane, Canvas &target)
+        : pane(pane), previous(pane.editor.c), width(pane.editor.side),
+          colors(pane.editor.p) {
+      auto &e = pane.editor;
+      e.c = &target;
+      e.side = target.w + 4;
+      e.p = e.savedPalette;
+      e.hits.swap(pane.hits);
+      e.hints.swap(pane.hints);
+    }
+    ~Target() {
+      auto &e = pane.editor;
+      e.hits.swap(pane.hits);
+      e.hints.swap(pane.hints);
+      e.c = previous;
+      e.side = width;
+      e.p = colors;
+    }
+  };
+
+public:
+  explicit InspectorPane(Editor &e) : editor(e) { editor.panelDetached = true; }
+  ~InspectorPane() override { editor.panelDetached = false; }
+  bool inspector() const override { return true; }
+  bool editing() const override { return editor.searching || editor.field >= 0; }
+  void draw(Canvas &canvas) override {
+    auto &p = editor.savedPalette;
+    std::fill(canvas.pixels.begin(), canvas.pixels.end(), p.panel);
+    hits.clear();
+    hints.clear();
+    if (inspectorBlocked(editor)) {
+      canvas.text(12, 15, "Finish the active tool in the editor.", p.muted);
+      return;
+    }
+    Target target(*this, canvas);
+    editor.sidebar(canvas.h - 24);
+    editor.rect(0, canvas.h - 24, canvas.w, 1, p.line);
+    editor.label(10, canvas.h - 20,
+                 editing() ? "Enter to apply     Esc to cancel"
+                           : "Ctrl+W to dock tools",
+                 p.muted);
+  }
+  void event(const SDL_Event &e) override {
+    if (inspectorBlocked(editor))
+      return;
+    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
+      editor.applyField();
+      editor.searching = false;
+      SDL_Point point{int(e.button.x), int(e.button.y)};
+      editor.doubleClick = e.button.clicks == 2;
+      editor.my = point.y;
+      for (auto it = hits.rbegin(); it != hits.rend(); ++it)
+        if (SDL_PointInRect(&point, &it->box)) {
+          it->click();
+          break;
+        }
+    } else if (e.type == SDL_EVENT_MOUSE_WHEEL && editor.list) {
+      editor.scroll =
+          std::clamp(editor.scroll - int(e.wheel.y * 4), 0, editor.treeMaxScroll);
+    } else if (!editor.inspectorInput(e)) {
+      if (e.type != SDL_EVENT_KEY_DOWN)
+        return;
+      if (e.key.mod & SDL_KMOD_CTRL) {
+        if (e.key.key == SDLK_F)
+          editor.action("Find");
+        else if (e.key.key == SDLK_Z)
+          editor.action("Undo");
+        else if (e.key.key == SDLK_Y)
+          editor.action("Redo");
+        else
+          return;
+      } else
+        return;
+    }
+    editor.title();
+    redraw();
+  }
+};
+} // namespace
+
+std::unique_ptr<AuxiliaryPane> makeInspectorPane(Editor &editor) {
+  if (editor.panelDetached)
+    throw std::runtime_error("Inspector already open");
+  return std::make_unique<InspectorPane>(editor);
+}
+void toggleInspectorWindow(Editor &editor) {
+  if (editor.panelDetached) {
+    closeAuxiliary();
+    return;
+  }
+  if (!editor.loaded())
+    throw std::runtime_error("Open a mission first");
+  editor.applyField();
+  editor.showPanel();
+  openAuxiliary("OpenBHD Tools", makeInspectorPane(editor));
+}

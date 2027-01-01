@@ -10,8 +10,8 @@ void Editor::modelFile(const string &path, bool exporting) {
       file += ".obj";
     model.exportObj(file);
   } else {
-    if (cinema.visible() || versions.visible() || debugger.visible() || markerDialog ||
-        creating || areaPanel || bindings.visible() || audio || texture)
+    if (modManager.visible() || missionPanel.open || navigation.visible() || cinema.visible() || versions.visible() || debugger.visible() || markerDialog ||
+        creating || areaPanel || toolbarConfig.visible() || bindings.visible() || audio || texture)
       throw std::runtime_error("Close the current tool before importing a model");
     model.importFile(file);
     modeling = true;
@@ -27,8 +27,12 @@ void Editor::title() {
   setTitle((dirty() ? "* " : "") + source + "   |   OpenBHD Mission Editor");
 }
 void Editor::reset() {
+  play.close();
+  view.mapCorner = mapCorner;
+  view.minimap = mapShown;
   closeAuxiliary();
   ++generation;
+  missionPanel = {};
   areaPanel = creating = false;
   areas = Areas{};
   markerDialog = markerPlacing = false;
@@ -45,6 +49,7 @@ void Editor::reset() {
   }
   weather=WeatherPanel{};
   versions.close();
+  modManager.close();
   debugger.close();
   profile = Profile{};
   events = Events{};
@@ -56,6 +61,9 @@ void Editor::reset() {
   query.clear();
   placing = -1;
   boxing = library = searching = false;
+  category = treeMaxScroll = 0;
+  revealObject = doubleClick = false;
+  treeBranches.clear();
   brushMode = 0;
   script = Script{};
   scripting = choosing = false;
@@ -190,6 +198,8 @@ bool Editor::savedAs(const string &s) {
   return true;
 }
 bool Editor::save() {
+  if (modManager.dirty())
+    modManager.save();
   if (areaPanel && !areas.commitPending())
     return false;
   if (eventPanel && !events.commitPending())
@@ -231,8 +241,8 @@ void Editor::applyField() {
 void Editor::action(string s) {
   notice.clear();
   if (s.compare(0, 4, "menu") == 0) {
-    int i = s.back() - '0';
-    menu = menu == i ? -1 : i;
+    int i = SDL_atoi(s.c_str() + 4);
+    selectMenu(menu == i ? -1 : i, false);
     return;
   }
   menu = -1;
@@ -295,16 +305,43 @@ void Editor::action(string s) {
     return requestOpen();
   if (s == "Exit")
     return requestQuit();
+  if (s == "Customize toolbar")
+    return toolbarConfig.open();
   if (s == "Controls")
     return bindings.open();
   if (s == "Welcome" || s == "Tutorials")
     return learn.open(s == "Welcome");
+  if (s == "Pop out tools")
+    return toggleInspectorWindow(*this);
+  if (panelDetached && (s == "Reset layout" || s == "Toggle side panel" ||
+                        s == "Move tools to other side"))
+    closeAuxiliary();
+  if (s == "Move minimap") {
+    view.mapCorner = mapCorner = (mapCorner + 1) % 4;
+    view.minimap = mapShown = true;
+    return writeLayout();
+  }
+  if (s == "Toggle side panel" || s == "Move tools to other side") {
+    applyField();
+    searching = resizing = splitting = boxing = false;
+    if (s == "Toggle side panel")
+      panelHidden = !panelHidden;
+    else {
+      panelRight = !panelRight;
+      panelHidden = false;
+    }
+    return writeLayout();
+  }
   if (s == "Reset layout" || s == "Swap Grid and Show") {
     if (s == "Reset layout") {
       view.splitRatio = .5;
       view.horizontal = false;
       preferredSide = 260;
-      swapSections = false;
+      swapSections = panelRight = panelHidden = false;
+      gridCollapsed = showCollapsed = false;
+      view.mapCorner = mapCorner = 0;
+      view.minimap = mapShown = false;
+      resizing = splitting = false;
     } else
       swapSections = !swapSections;
     return writeLayout();
@@ -329,6 +366,8 @@ void Editor::action(string s) {
   if(s=="Dialogue"){cinema.open(view,doc.events(),path);cinema.dialogue();return;}
   if (s == "Cinematics")
     return cinema.open(view, doc.events(), path);
+  if (s == "Mod manager")
+    return modManager.open(*this);
   if (s == "Local history") {
     versions.open(prefs, path, dirty());
     return;
@@ -344,6 +383,8 @@ void Editor::action(string s) {
     areaPanel = true;
     return;
   }
+  if (s == "General information" || s == "Validate mission")
+    return openMissionPanel(s == "Validate mission");
   if (s == "Solo start")
     return setStarts(1);
   for (int n = 2; n <= 4; ++n)
@@ -364,6 +405,8 @@ void Editor::action(string s) {
     profile.open(view, doc, sel);
     return;
   }
+  if (s == "Play in viewport" || s == "Play fullscreen")
+    return play.open(*this, s == "Play fullscreen");
   if (s == "Playtest")
     return playtest();
   if (s == "Save") {
@@ -382,10 +425,14 @@ void Editor::action(string s) {
     view.split = true;
     view.horizontal = s == "Split horizontally";
   }
+  if (s == "Single view")
+    view.split = false;
   if (s == "Split view")
     view.split = !view.split;
-  if (s == "Minimap")
-    view.minimap = !view.minimap;
+  if (s == "Minimap") {
+    mapShown = view.minimap = !view.minimap;
+    writeLayout();
+  }
   int layer = 0;
   for (string name : {"Vehicles", "Buildings", "Mission markers", "People"}) {
     if (name == s)
@@ -405,7 +452,12 @@ void Editor::action(string s) {
   if (s == "Top View" || s == "3D View")
     view.top = s == "Top View";
   searching = false;
+  if (s == "Find" || s == "Library" || s == "Objects" || s == "Info")
+    showPanel();
   if (s == "Find" || s == "Library" || s == "Objects") {
+    category = 0;
+    treeBranches.clear();
+    revealObject = s == "Objects";
     library = s == "Library";
     query.clear();
     scroll = 0;
@@ -451,7 +503,7 @@ void Editor::action(string s) {
   }
   if (s == "Objects") {
     list = true;
-    scroll = std::max(0, sel - 4);
+    scroll = 0;
   }
   if (s == "Info")
     list = false;
@@ -525,7 +577,66 @@ void Editor::action(string s) {
   sel = std::min(sel, int(doc.objects().size()) - 1);
   title();
 }
+bool Editor::inspectorInput(const SDL_Event &e) {
+  if (searching && e.type == SDL_EVENT_TEXT_INPUT) {
+    string text = e.text.text;
+    if (text.size() <= 48 - std::min<size_t>(query.size(), 48))
+      query += text;
+    treeBranches.clear();
+    scroll = 0;
+    return true;
+  }
+  if (e.type == SDL_EVENT_TEXT_INPUT && field >= 0) {
+    for (char ch : string(e.text.text))
+      if (entry.size() < 12 && string("0123456789.-").find(ch) != string::npos)
+        entry += ch;
+    return true;
+  }
+  if (e.type == SDL_EVENT_KEY_DOWN) {
+    auto key = e.key.key;
+    if (searching) {
+      if (key == SDLK_BACKSPACE && !query.empty()) {
+        treeBranches.clear();
+        size_t n = query.size() - 1;
+        while (n && (query[n] & 0xc0) == 0x80)
+          --n;
+        query.resize(n);
+      }
+      if (key == SDLK_ESCAPE || key == SDLK_RETURN)
+        searching = false;
+      scroll = 0;
+      return true;
+    }
+    if (field >= 0) {
+      if (key == SDLK_ESCAPE) {
+        field = -1;
+        entry.clear();
+        return true;
+      }
+      if (key == SDLK_TAB) {
+        int next = (field + ((e.key.mod & SDL_KMOD_SHIFT) ? 15 : 1)) % 16;
+        applyField();
+        changePage(next / 8);
+        field = next;
+        return true;
+      }
+      if (key == SDLK_RETURN || key == SDLK_KP_ENTER)
+        applyField();
+      if (key == SDLK_BACKSPACE && !entry.empty())
+        entry.pop_back();
+      return true;
+    }
+  }
+  return false;
+}
 void Editor::event(const SDL_Event &e) {
+  if (play.visible()) return play.event(*this,e);
+  if (modManager.visible()) {
+    modManager.event(*this, e);
+    title();
+    return;
+  }
+  if (missionPanel.open) return missionPanelEvent(e);
   if(navigation.visible()){
     if(e.type==SDL_EVENT_KEY_DOWN && e.key.key==SDLK_S && e.key.mod&SDL_KMOD_CTRL){if(navigation.commitPending(doc))save();}
     else navigation.event(e,view,doc);
@@ -561,6 +672,8 @@ void Editor::event(const SDL_Event &e) {
     title();
     return;
   }
+  if (toolbarConfig.visible())
+    return toolbarConfig.event(e);
   if (bindings.visible())
     return bindings.event(e);
   if (audio || texture) {
@@ -652,7 +765,7 @@ void Editor::event(const SDL_Event &e) {
       int x = int(e.button.x), y = int(e.button.y);
       markerPlacing = false;
       notice.clear();
-      if (x >= side && y >= bar && y < height - 27 && !view.inMap(x, y)) {
+      if (inViewport(x, y) && !view.inMap(x, y)) {
         auto point = view.point(x, y);
         double east = snapped(point.first), north = snapped(point.second);
         auto row = insertMarker(marker, east, north, view.ground(east, north));
@@ -662,10 +775,11 @@ void Editor::event(const SDL_Event &e) {
       }
     }
   }
+  if ((!learn.modal() || menu >= 0) && menuEvent(e)) return;
   if(menu<0&&weather.event(e,view,doc,notice)){title();return;}
   if (menu < 0 && sceneTools.event(e, *this))
     return;
-  if (menu < 0 && paint.event(e, view, side, bar, width, height, notice)) {
+  if (menu < 0 && paint.event(e, view, viewportLeft(), bar, viewportRight() + 3, height, notice)) {
     redraw();
     title();
     return;
@@ -674,13 +788,14 @@ void Editor::event(const SDL_Event &e) {
     return;
   if (e.type == SDL_EVENT_MOUSE_MOTION) {
     if (splitting) {
-      double amount = view.horizontal ? e.motion.y - bar : e.motion.x - side;
-      int extent = view.horizontal ? height - bar - 27 : width - side - 3;
+      double amount = view.horizontal ? e.motion.y - bar : e.motion.x - viewportLeft();
+      int extent = view.horizontal ? height - bar - 27 : viewportRight() - viewportLeft();
       view.splitRatio = std::clamp(amount / std::max(1, extent - 3), .1, .9);
       return;
     }
     if (resizing) {
-      preferredSide = std::clamp(int(e.motion.x) + 2, 252,
+      int edge = panelRight ? width - int(e.motion.x) : int(e.motion.x);
+      preferredSide = std::clamp(edge + 2, 252,
                                  std::min(500, std::max(252, width - 540)));
       return;
     }
@@ -706,35 +821,16 @@ void Editor::event(const SDL_Event &e) {
     return;
   }
   if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+    if (resizing)
+      writeLayout();
     boxing = resizing = splitting = false;
     drag = rotate = pan = false;
     return;
   }
-  if (searching && e.type == SDL_EVENT_TEXT_INPUT) {
-    if (query.size() < 48)
-      query += e.text.text;
-    scroll = 0;
+  if (inspectorInput(e))
     return;
-  }
-  if (e.type == SDL_EVENT_TEXT_INPUT && field >= 0) {
-    for (char ch : string(e.text.text))
-      if (entry.size() < 12 && string("0123456789.-").find(ch) != string::npos)
-        entry += ch;
-  }
   if (e.type == SDL_EVENT_KEY_DOWN) {
     auto key = e.key.key;
-    if (searching) {
-      if (key == SDLK_BACKSPACE && !query.empty()) {
-        size_t n = query.size() - 1;
-        while (n && (query[n] & 0xc0) == 0x80)
-          --n;
-        query.resize(n);
-      }
-      if (key == SDLK_ESCAPE || key == SDLK_RETURN)
-        searching = false;
-      scroll = 0;
-      return;
-    }
     if (key == SDLK_ESCAPE) {
       placing = -1;
       boxing = false;
@@ -743,20 +839,6 @@ void Editor::event(const SDL_Event &e) {
       group.clear();
       menu = field = -1;
       drag = rotate = pan = false;
-      return;
-    }
-    if (field >= 0) {
-      if (key == SDLK_TAB) {
-        int next = (field + ((e.key.mod & SDL_KMOD_SHIFT) ? 15 : 1)) % 16;
-        applyField();
-        changePage(next / 8);
-        field = next;
-        return;
-      }
-      if (key == SDLK_RETURN || key == SDLK_KP_ENTER)
-        applyField();
-      if (key == SDLK_BACKSPACE && !entry.empty())
-        entry.pop_back();
       return;
     }
     if (brushMode && (key == SDLK_LEFTBRACKET || key == SDLK_RIGHTBRACKET)) {
@@ -768,20 +850,23 @@ void Editor::event(const SDL_Event &e) {
       return action(cmd);
   }
   if (e.type == SDL_EVENT_MOUSE_WHEEL) {
-    if (list && e.wheel.mouse_x < side)
-      scroll = std::clamp(scroll - int(e.wheel.y * 4), 0,
-                          std::max(0, int(doc.objects().size()) - 1));
-    else
+    int x = int(e.wheel.mouse_x), y = int(e.wheel.mouse_y);
+    if (list && inPanel(x, y))
+      scroll = std::clamp(scroll - int(e.wheel.y * 4), 0, treeMaxScroll);
+    else if (inViewport(x, y))
       view.distance = std::clamp(view.distance * std::pow(0.85, e.wheel.y), 3., 500.);
   }
   if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
     applyField();
     searching = false;
+    doubleClick = e.button.clicks == 2;
     mx = downX = int(e.button.x);
     my = downY = int(e.button.y);
     SDL_Point pt{mx, my};
+    if (menu < 0 && e.button.button == SDL_BUTTON_RIGHT && my >= 27 && my < bar)
+      return action("Customize toolbar");
     if (e.button.button == SDL_BUTTON_LEFT) {
-      if (menu < 0 && view.split && mx >= side && my >= bar && my < height - 27 &&
+      if (menu < 0 && view.split && inViewport(mx, my) &&
           std::abs((view.horizontal ? my : mx) - view.divider() - 1) <= 4) {
         if (e.button.clicks > 1)
           view.splitRatio = .5;
@@ -789,10 +874,8 @@ void Editor::event(const SDL_Event &e) {
           splitting = true;
         return;
       }
-      if (menu < 0 && mx >= side - 7 && mx < side && my >= bar && my < height - 27) {
+      if (menu < 0 && onPanelGrip(mx, my)) {
         if (e.button.clicks > 1) {
-          view.splitRatio = .5;
-          view.horizontal = false;
           preferredSide = 260;
           writeLayout();
         } else
@@ -809,7 +892,7 @@ void Editor::event(const SDL_Event &e) {
       menu = -1;
       return;
     }
-    if (!loaded() || mx < side || my < bar || my >= height - 27)
+    if (!loaded() || !inViewport(mx, my))
       return;
     if (e.button.button == SDL_BUTTON_RIGHT)
       rotate = true;
@@ -900,7 +983,7 @@ void Editor::event(const SDL_Event &e) {
     drag = false;
     mx = int(e.button.x);
     my = int(e.button.y);
-    if (mx < side || my < bar || mx >= width || my >= height - 27 || !selected())
+    if (!inViewport(mx, my) || !selected())
       return;
     auto q = view.point(mx, my);
     if (mode == 1) {

@@ -45,27 +45,27 @@ constexpr Lesson chapters[] = {
      {{"Top View", "Work from above",
        "Open a campaign map and choose Top View. Find a clear patch of land "
        "near water."},
-      {"menu6", "Sculpt the land",
-       "Choose Terrain then Raise. Use the bracket keys to change the brush "
+      {"menu5", "Sculpt the land",
+       "Choose Scene then Raise. Use the bracket keys to change the brush "
        "size and click the land. Press Esc when finished."},
-      {"menu6", "Adjust the shoreline",
-       "In Terrain, raise or lower the water level by half a metre. Check the "
+      {"menu5", "Adjust the shoreline",
+       "In Scene, raise or lower the water level by half a metre. Check the "
        "nearby buildings and player starts."},
-      {"menu6", "Review your changes",
-       "Return to 3D View. Use Undo terrain or Redo terrain in Terrain to "
+      {"menu5", "Review your changes",
+       "Return to 3D View. Use Undo terrain or Redo terrain in Scene to "
        "compare the results."}}},
     {"Inspect a model and paint a texture",
      "3D View",
      {{"Objects", "Choose a model",
        "Select a vehicle or building under Objects. Use one with visible "
        "geometry in 3D View."},
-      {"menu7", "Inspect the mesh",
-       "Choose Tools then Model viewer. Rotate the model to check its shape. "
+      {"menu6", "Inspect the mesh",
+       "Choose Assets then Model viewer. Rotate the model to check its shape. "
        "Press Esc to return."},
-      {"menu7", "Open a texture",
-       "Choose Tools then Texture editor. Open an uncompressed 24-bit or "
+      {"menu6", "Open a texture",
+       "Choose Assets then Texture editor. Open an uncompressed 24-bit or "
        "32-bit BMP or TGA file."},
-      {"menu7", "Keep a copy",
+      {"menu6", "Keep a copy",
        "Right-click to sample a color and paint with the left button. Save a "
        "copy before closing the texture editor."}}},
     {"Edit an event",
@@ -84,16 +84,16 @@ constexpr Lesson chapters[] = {
        "related files together."}}},
     {"Prepare dialogue and camera views",
      "Focus",
-     {{"menu7", "Open a recording",
-       "Open Sound editor under Tools. Choose a 16-bit PCM WAV file. Check the "
+     {{"menu6", "Open a recording",
+       "Open Sound editor under Assets. Choose a 16-bit PCM WAV file. Check the "
        "waveform before you edit."},
-      {"menu7", "Clean up the take",
+      {"menu6", "Clean up the take",
        "Select a range and trim it. Try Fade in or Fade out, then save a copy "
        "and close the sound editor."},
-      {"menu3", "Frame a view",
+      {"menu4", "Frame a view",
        "Select an actor, adjust the camera and choose Save position 1 in "
        "Camera."},
-      {"menu3", "Compare two angles",
+      {"menu4", "Compare two angles",
        "Move to another angle and save position 2. Recall each view in Camera. "
        "These bookmarks are for this session."}}},
     {"Check a mission",

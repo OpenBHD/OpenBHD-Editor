@@ -17,6 +17,16 @@ A native C++17 mission editor for *Delta Force: Black Hawk Down* and *Team Sabre
 
 Place the editor beside the OpenBHD and OpenBHD-Launcher folders to launch from the [launcher](https://github.com/OpenBHD/OpenBHD-Launcher). Use **F5** on a saved campaign copy for a solo playtest. Set `OPENBHD_CLIENT` to the executable path if you installed the game client elsewhere.
 
+## Play in the editor
+
+Press **F7** to try your current edits or **Shift+F7** to start fullscreen. Click the scene to look around. Press **P** to pause, **F10** to advance 50 ms or **F6** to restart. **F11** switches views. **Shift+F5** returns to editing.
+
+| Classic split view | First-person playtest |
+| --- | --- |
+| [![Object tree beside perspective and map views](docs/classic.webp)](docs/classic.webp) | [![Marka Breakdown from the mounted gun with the objective monitor open](docs/playtest.webp)](docs/playtest.webp) |
+
+The embedded simulation is silent and single-player. See [playtest controls](docs/guide.md#playtest-a-mission) and [navigation tools](docs/navigation.md).
+
 ## Controls
 
 | Action | Control |

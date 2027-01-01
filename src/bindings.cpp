@@ -49,6 +49,8 @@ const std::vector<Bindings::Item> Bindings::items = {
     {"Events", {}},
     {"Script", {SDLK_E, true}},
     {"Playtest", {SDLK_F5}},
+    {"Play in viewport", {SDLK_F7}},
+    {"Play fullscreen", {SDLK_F7, false, true}},
     {"Campaign", {}},
     {"Mission map", {}},
     {"Minimap", {}},

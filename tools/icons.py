@@ -44,6 +44,16 @@ NAMES = {
     "Software": "cpu", "Vulkan": "monitor-cog",
     "Increase": "plus", "Decrease": "minus", "Checked": "check",
     "Reset layout": "panels-top-left", "Swap Grid and Show": "arrow-up-down",
+    "Play in viewport": "monitor-play", "Play fullscreen": "maximize",
+    "Pause": "pause", "Step": "step-forward", "Stop": "square",
+    "Restart": "rotate-ccw", "Fullscreen": "maximize",
+    "Drop down": "chevron-down",
+    "Pop out tools": "panel-left-open", "Mod manager": "package",
+    "General information": "file-pen-line", "Validate mission": "list-checks",
+    "Toggle side panel": "panel-left", "Move tools to other side": "columns-2",
+    "Move minimap": "move", "Customize toolbar": "settings-2", "Single view": "square",
+    **{f"Save position {n}": "bookmark-plus" for n in range(1, 4)},
+    **{f"Recall position {n}": "bookmark" for n in range(1, 4)},
     "Minimize": "minus", "Maximize": "square",
 }
 

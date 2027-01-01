@@ -6,9 +6,10 @@ import subprocess
 import sys
 import tempfile
 import wave
+import zipfile
 
 exe, game = sys.argv[1:3]
-groups = "mission,navigation,cinematic,environment"
+groups = "mission,navigation,cinematic,environment,mod"
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     env = dict(os.environ, OPENBHD_MCP_TOOLS=groups)
@@ -33,6 +34,16 @@ with tempfile.TemporaryDirectory() as tmp:
             tools = rpc("tools/list")["result"]["tools"]
             assert {t["name"].split("_")[0] for t in tools} == set(groups.split(",")) | {"editor"}
             call("script_read", reject=True)
+            before = call("mission_inspect")
+            call("mission_settings", reject=True, saveLimit=10)
+            call("mission_settings", reject=True, zoom=1.0)
+            assert before == call("mission_inspect")
+            call("mission_settings", title="Test patrol", zoom=0.25, saveLimit=3,
+                 starts=2, reverse=True)
+            info = call("mission_inspect")
+            assert info["title"] == "Test patrol" and info["starts"] == 2 and info["coop"]
+            assert info["zoom"] == 0.25 and info["saveLimit"] == 3 and info["reverse"]
+            assert call("mission_validate")["overlappingStarts"] == 0
             nodes = call("navigation_inspect", count=2)["nodes"]
             assert len(nodes) == 2
             call("navigation_node", index=0, zone=19, radius=2.5, control=4)
@@ -58,6 +69,18 @@ with tempfile.TemporaryDirectory() as tmp:
             assert (root / "Radio/voices/go.wav").read_bytes() == voice.read_bytes()
             for ext in ["bms", "cine", "ain"]:
                 assert (root / f"Radio/BH01.{ext}").stat().st_size > 0
+            project = call("mod_inspect")
+            config = project["config"]
+            config["version"] = "1.2.0"
+            call("mod_configure", revision=project["revision"], **config)
+            call("mod_configure", revision=project["revision"], reject=True, **config)
+            assert call("mod_check")["compiledBytes"] == 0
+            export = call("mod_package")
+            with zipfile.ZipFile(root / "Radio" / export["file"]) as package:
+                assert package.testzip() is None
+                assert package.read("BH01/voices/go.wav") == voice.read_bytes()
+                assert "BH01/mission.ain" in package.namelist()
+            call("mod_package", reject=True)
         finally:
             client.stdin.close()
             assert client.wait(timeout=10) == 0

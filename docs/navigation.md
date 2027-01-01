@@ -1,6 +1,6 @@
 # AI navigation
 
-Open a campaign map or a saved BMS mission, then choose **Tools > Navigation**. Campaign maps use the AIN in your installed game. For a local mission, put the matching AIN beside the BMS with the same filename stem. A mission without an AIN starts with an empty graph.
+Open a campaign map or a saved BMS mission, then choose **Scene > Navigation**. Campaign maps use the AIN in your installed game. For a local mission, put the matching AIN beside the BMS with the same filename stem. A mission without an AIN starts with an empty graph.
 
 **Save As** creates a working copy. **Ctrl+S** writes the edited graph beside the mission. The game archives stay unchanged. A navigation file alone does not supply terrain or models. Use an installed campaign base or an editor scene to see them.
 

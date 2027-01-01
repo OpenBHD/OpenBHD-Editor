@@ -186,10 +186,10 @@ static Land::Bytes pastedTile() {
     return raw;
 }
 #endif
-void Paint::draw(Canvas &c, const Palette &p, View &v) {
+void Paint::draw(Canvas &c, const Palette &p, View &v, int rightInset) {
     if (!active || !v.land)
         return;
-    left = c.w - pw - 12;
+    left = c.w - rightInset - pw - 12;
     top = std::max(68, c.h - ph - 38);
     hits.clear();
     auto rect = [&](int x, int y, int w, int h, uint32_t shade) {

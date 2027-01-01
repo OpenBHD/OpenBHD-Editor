@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as directory:
                    "runtime world scene events routes wac landscape".split())
     tests = [p for p in sorted(Path("tests").glob("*.cpp"))
              if p.stem not in {"gpu", "render"} and
-             (game or p.stem not in {"simulation", "debugger"})]
+             (game or p.stem not in {"simulation", "debugger", "preview_play"})]
     with ThreadPoolExecutor(int(os.environ.get("JOBS", 4))) as pool:
         objects = list(pool.map(compile_unit, sources))
         units = list(pool.map(compile_unit, [Path("src/main.cpp"), *tests]))
@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory() as directory:
                     run(sys.executable, script, binary, game)
         elif name == "workspace":
             run(binary, work, *([game] if game else []))
-        elif name in {"debugger", "simulation"} or (game and name in {"view","weather"}):
+        elif name in {"debugger", "simulation", "preview_play"} or (game and name in {"view","weather"}):
             run(binary, game)
         elif name in {"appearance", "bindings", "compound", "history", "land",
                       "learn", "paint", "texture", "versions", "cinema", "scene_tools"}:

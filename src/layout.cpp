@@ -36,8 +36,19 @@ void Editor::draw(Canvas &canvas) {
   p = appearance.visible() ? appearance.preview() : savedPalette;
   hits.clear();
   hints.clear();
+  if (play.visible()) {
+    try {
+      play.draw(*this);
+      return;
+    } catch (const std::exception &e) {
+      play.close();
+      notice=e.what();
+      hits.clear();
+    }
+  }
   side = std::clamp(preferredSide, 252, std::max(252, width - 540));
   view.spacing = grids[gridIndex];
+  view.mapCorner = mapCorner;
   if(navigation.visible())return navigation.draw(canvas,p,view,doc);
   if (cinema.visible())
     return cinema.draw(canvas, p, view, doc);
@@ -47,6 +58,8 @@ void Editor::draw(Canvas &canvas) {
     return debugger.draw(canvas, p);
   if (areaPanel)
     return areas.draw(canvas, p, classic());
+  if (toolbarConfig.visible())
+    return toolbarConfig.draw(canvas, p, classic());
   if (bindings.visible())
     return bindings.draw(canvas, p);
   if (audio) {
@@ -80,17 +93,9 @@ void Editor::draw(Canvas &canvas) {
   const int bottom = height - 27;
   rect(0, 0, width, height, p.base);
   rect(0, 27, width, bar - 28, p.panel);
-  rect(0, bar, side - 4, bottom - bar, p.panel);
-  const string heads[] = {"File",       "Edit", "View",    "Camera",
-                          "Appearance", "Help", "Terrain", "Tools"};
-  int x = 4, left = 0;
-  for (int i = 0; i < 8; i++) {
-    int w = c->width(heads[i]) + 24;
-    if (menu == i)
-      left = x;
-    button(x, 1, w, 25, heads[i], "menu" + to_string(i), menu == i, true, true);
-    x += w;
-  }
+  if (docked())
+    rect(panelOrigin(), bar, side - 4, bottom - bar, p.panel);
+  int x = menuBar();
   if (width - x > 320) {
     button(x + 8, 2, 196, 23, "Find command   " + bindings.label("Find command"),
            "Find command");
@@ -102,24 +107,27 @@ void Editor::draw(Canvas &canvas) {
         true, width - x - 18);
   toolbar();
   if(loaded() && hasScene)weather.sync(view,game,doc);
-  if (loaded() && width > side + 4 && bottom > bar)
-    view.draw(canvas, side, bar, width - side - 3, bottom - bar, doc, sel);
+  if (loaded() && viewportRight() > viewportLeft() && bottom > bar)
+    view.draw(canvas, viewportLeft(), bar, viewportRight() - viewportLeft(), bottom - bar, doc, sel);
   else {
-    int cx = (width + side) / 2;
+    int cx = (viewportLeft() + viewportRight()) / 2;
     label(cx - 85, height / 2 - 60, "OpenBHD Mission Editor", p.text, true);
     button(cx - 90, height / 2 - 20, 180, 34, "Open mission...", "Open", true);
     button(cx - 90, height / 2 + 22, 180, 34, "Open campaign...", "Campaign");
     label(cx - 115, height / 2 + 70, "Drop a BMS file here or press Ctrl+O", p.muted);
   }
   if (boxing) {
-    int x0 = std::min(mx, downX), y0 = std::min(my, downY), w = std::abs(mx - downX),
-        h = std::abs(my - downY);
+    int ex = std::clamp(mx, viewportLeft(), viewportRight() - 1);
+    int ey = std::clamp(my, bar, bottom - 1);
+    int x0 = std::min(ex, downX), y0 = std::min(ey, downY), w = std::abs(ex - downX),
+        h = std::abs(ey - downY);
     rect(x0, y0, w, 1, p.accent);
     rect(x0, y0 + h, w, 1, p.accent);
     rect(x0, y0, 1, h, p.accent);
     rect(x0 + w, y0, 1, h, p.accent);
   }
-  sidebar(bottom);
+  if (docked())
+    sidebar(bottom);
   label(10, bottom + 6,
         to_string(doc.objects().size()) + " objects     " +
             to_string(loaded() ? doc.events() : 0) + " events",
@@ -143,11 +151,14 @@ void Editor::draw(Canvas &canvas) {
       rect(x,y,2,2,p.muted);
     }
   label(end, bottom + 6, renderer, p.muted);
-  label(side + 8, bottom + 6, status, p.muted, false, end - side - 20);
+  label(263, bottom + 6, status, p.muted, false, end - 275);
   if (appearance.visible()) {
     appearance.draw(canvas, savedPalette);
     return;
   }
+  if (modManager.visible())
+    return modManager.draw(*this);
+  if (missionPanel.open) return drawMissionPanel();
   if (findPanel) {
     drawFind();
     return;
@@ -156,12 +167,12 @@ void Editor::draw(Canvas &canvas) {
     return drawMarker();
   if (creating)
     return drawNew();
-  paint.draw(*c, p, view);
+  paint.draw(*c, p, view, panelRight && docked() ? side : 0);
   sceneTools.draw(*this);
   weather.draw(canvas,p);
   learn.draw(*this);
   if (menu >= 0)
-    menus(left);
+    menus();
 }
 
 void Editor::campaigns() {
@@ -210,35 +221,24 @@ void Editor::campaigns() {
 }
 
 void Editor::toolbar() {
-  static const std::array<string, 17> names = {
-      "Open",    "Save",    "Undo",     "Redo",    "Select",    "Move",
-      "Rotate",  "Height",  "Top View", "3D View", "Wireframe", "Focus",
-      "Markers", "Minimap", "Events",   "Script",  "Playtest"};
-  std::array<int, names.size()> widths;
-  int total = 48;
-  for (size_t i = 0; i < names.size(); ++i) {
-    widths[i] = c->width(names[i]) + 36;
-    total += widths[i] + 2;
+  constexpr const char *modes[] = {"Select", "Move", "Rotate", "Height"};
+  for (const auto &slot : toolbarConfig.slots(*c)) {
+    const auto &s = slot.name;
+    if (slot.divider)
+      rect(slot.x - 5, 35, 1, 22, p.line);
+    bool active = (mode >= 0 && mode < 4 && s == modes[mode]) ||
+                  (s == "Top View" && view.top) || (s == "3D View" && !view.top) ||
+                  (s == "Wireframe" && view.wire) || (s == "Markers" && view.markers) ||
+                  (s == "Minimap" && view.minimap) || (s == "Grid" && view.grid) ||
+                  (s == "Snap" && snap) || (s == "Split view" && view.split);
+    bool independent = s == "Open" || s == "Campaign" || s == "Controls" ||
+                       s == "New model" || s == "Import model" || s == "Find command" ||
+                       s == "Sound editor" || s == "Texture editor" || s == "Tutorials";
+    bool enabled = independent ||
+                   (loaded() && (s != "Undo" || doc.canUndo()) &&
+                    (s != "Redo" || doc.canRedo()) && (s != "New" || templates) &&
+                    (s != "Model viewer" || selected()));
+    button(slot.x, 32, slot.w, 28, s, s, active, enabled);
   }
-  for (int i : {0, 1, 2, 3, 11, 12, 13, 10, 8, 9, 14, 15, 5, 6, 7, 4, 16}) {
-    if (total <= width)
-      break;
-    total -= widths[i] - 29;
-    widths[i] = 29;
-  }
-  int x = 6;
-  for (int i = 0; i < int(names.size()); ++i) {
-    auto &s = names[i];
-    bool active = i == 4 + mode || (i == 8 && view.top) || (i == 9 && !view.top) ||
-                  (i == 10 && view.wire) || (i == 12 && view.markers) ||
-                  (i == 13 && view.minimap);
-    bool enabled =
-        !i || (loaded() && (i != 2 || doc.canUndo()) && (i != 3 || doc.canRedo()));
-    button(x, 32, widths[i], 28, s, s, active, enabled);
-    x += widths[i] + 2;
-    if (i == 1 || i == 3 || i == 7 || i == 13) {
-      rect(x + 3, 35, 1, 22, p.line);
-      x += 8;
-    }
-  }
+  button(width - 35, 32, 29, 28, "", "Customize toolbar");
 }

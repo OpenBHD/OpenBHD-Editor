@@ -15,7 +15,7 @@ class Paint {
     uint32_t color = 0x967351;
     void open(View &);
     bool visible() const { return active; }
-    void draw(Canvas &, const Palette &, View &);
+    void draw(Canvas &, const Palette &, View &, int rightInset = 0);
     bool event(const SDL_Event &, View &, int side, int bar, int width, int height,
                std::string &notice);
     void preset(View &, int);

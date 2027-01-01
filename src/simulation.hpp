@@ -22,7 +22,16 @@ public:
     bool alive;
     double x, y, z;
   };
+  struct Input {
+    int forward = 0, right = 0, lean = 0;
+    double yaw = 0, pitch = 0; // Relative degrees, right and up positive.
+    bool held = false, pressed = false, sight = false;
+    std::string action;
+  };
   struct State {
+    double heading = 0, pitch = 0, aim = 0;
+    int ammo = 0;
+    bool night = false;
     int tick = 0, health = 0, carrier = 0, fired = 0, unsupported = 0;
     int result = 0, omitted = 0;
     bool ended = false, hit = false;
@@ -37,14 +46,16 @@ public:
   Simulation &operator=(Simulation &&) noexcept;
 #ifdef OPENBHD_ENGINE
   static bhd::Mission snapshot(const std::filesystem::path &game,
-                               const std::string &base,
-                               const editor::Document &doc,
+                               const std::string &base, const editor::Document &doc,
                                const std::string &script,
                                const std::vector<uint8_t> &land, int start = 1);
 #endif
   void begin(const std::filesystem::path &game, const std::string &base,
              const editor::Document &doc, const std::string &script,
-             const std::vector<uint8_t> &land, int start = 1);
+             const std::vector<uint8_t> &land, int start = 1,
+             const std::vector<uint8_t> &models = {});
+  void play(const Input &);
+  void render(std::vector<uint32_t> &pixels, int width, int height);
   void stop();
   bool active() const;
   const State &state() const;

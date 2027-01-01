@@ -187,8 +187,8 @@ void SceneTools::place(Editor &app, int x, int y) {
 void SceneTools::draw(Editor &app) {
   if (!active)
     return;
-  left = left < 0 ? app.width - width - 16
-                  : std::clamp(left, 0, app.width - width);
+  int edge = app.panelRight && app.docked() ? app.viewportRight() : app.width;
+  left = left < 0 ? edge - width - 16 : std::clamp(left, 0, std::max(0, edge - width));
   top = std::clamp(top, app.bar, app.height - height - 27);
   hits.clear();
   auto &p = app.p;
@@ -450,13 +450,12 @@ bool SceneTools::handle(const SDL_Event &e, Editor &app) {
     }
     return true;
   }
-  if (e.button.button == SDL_BUTTON_LEFT && pt.x >= app.side &&
-      pt.y >= app.bar && pt.y < app.height - 27 && tool != Selection &&
+  if (e.button.button == SDL_BUTTON_LEFT && app.inViewport(pt.x,pt.y) && tool != Selection &&
       !app.view.inMap(pt.x, pt.y)) {
     place(app, pt.x, pt.y);
     return true;
   }
-  if (e.button.button == SDL_BUTTON_LEFT && (pt.x < app.side || pt.y < app.bar))
+  if (e.button.button == SDL_BUTTON_LEFT && !app.inViewport(pt.x,pt.y))
     tool = Selection;
   return false;
 }

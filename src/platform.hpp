@@ -15,12 +15,16 @@ struct Canvas {
 // An auxiliary window owns only its view. The main editor owns the document.
 struct AuxiliaryPane {
   virtual ~AuxiliaryPane() = default;
+  virtual bool inspector() const { return false; }
+  virtual bool editing() const { return false; }
   virtual void draw(Canvas &) = 0;
   virtual void event(const SDL_Event &) = 0;
 };
 void openAuxiliary(const std::string &title, std::unique_ptr<AuxiliaryPane> pane);
 void closeAuxiliary();
 bool auxiliaryOpen();
+bool playFullscreen(bool);
+bool playMouse(bool);
 
 struct App {
   virtual ~App() = default;
@@ -34,6 +38,7 @@ struct App {
   virtual void closeModel() {}
   virtual bool closeMedia() { return true; }
   virtual void shutdown() {}
+  virtual bool testing() const { return false; }
   virtual bool animating() const { return false; }
   virtual void advance() {}
   virtual void finish() {}

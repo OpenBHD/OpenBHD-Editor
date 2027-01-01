@@ -1,0 +1,80 @@
+#include "../src/interface.hpp"
+#include <cassert>
+#include <iostream>
+
+int main(int argc, char **argv) {
+  assert(argc == 2 && SDL_Init(SDL_INIT_VIDEO));
+  {
+    Editor app;
+    app.loadCampaign(argv[1], "BH01");
+    app.setStarts(2);
+    auto before = app.doc.bytes();
+    Canvas c{960, 640, std::vector<uint32_t>(960 * 640)};
+    auto key = [&](SDL_Keycode k, SDL_Keymod mod = 0) {
+      SDL_Event e{};
+      e.type = SDL_EVENT_KEY_DOWN;
+      e.key.key = k;
+      e.key.mod = mod;
+      app.event(e);
+    };
+    auto click = [&](int x) {
+      SDL_Event e{};
+      e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+      e.button.button = SDL_BUTTON_LEFT;
+      e.button.x = x;
+      e.button.y = 18;
+      app.event(e);
+    };
+    app.draw(c);
+    key(SDLK_F7);
+    assert(app.play.playing());
+    app.advance();
+    app.draw(c);
+    Canvas tiny{80, 32, std::vector<uint32_t>(80 * 32)};
+    app.draw(tiny);
+    app.draw(c);
+    auto frame = c.pixels;
+    assert(app.play.ticks() == 1);
+    key(SDLK_P);
+    app.advance();
+    app.draw(c);
+    assert(!app.animating() && app.play.ticks() == 1 && frame != c.pixels);
+    frame = c.pixels;
+    key(SDLK_W);
+    app.advance();
+    app.draw(c);
+    assert(c.pixels == frame);
+    key(SDLK_F10);
+    assert(app.play.ticks() == 2);
+    click(546);
+    assert(app.play.ticks() == 3);
+    click(452);
+    assert(app.play.playing());
+    for (auto k : {SDLK_W, SDLK_N, SDLK_LEFT, SDLK_R, SDLK_D}) {
+      key(k);
+      app.advance();
+    }
+    assert(app.play.ticks() == 8);
+    SDL_Event lost{};
+    lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    app.event(lost);
+    assert(!app.play.playing());
+    key(SDLK_F6);
+    app.draw(c);
+    assert(app.play.ticks() == 0);
+    click(650);
+    assert(app.play.playing());
+    click(904);
+    assert(!app.play.visible());
+    key(SDLK_F7);
+    lost.type = SDL_EVENT_WINDOW_MINIMIZED;
+    app.event(lost);
+    assert(!app.play.playing());
+    key(SDLK_PAUSE);
+    assert(app.play.playing());
+    key(SDLK_F5, SDL_KMOD_SHIFT);
+    assert(!app.play.visible() && before == app.doc.bytes());
+  }
+  SDL_Quit();
+  std::cout << "Viewport playtest controls, pause, step, focus loss and stop passed\n";
+}

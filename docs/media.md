@@ -1,6 +1,6 @@
 # Textures and dialogue
 
-Open **Tools** and choose **Texture editor** or **Sound editor**. Both work on a copy in memory. Press **Esc** to return to the mission. Save each edited file before closing its editor.
+Open **Assets** and choose **Texture editor** or **Sound editor**. Both work on a copy in memory. Press **Esc** to return to the mission. Save each edited file before closing its editor.
 
 ## Paint a texture
 

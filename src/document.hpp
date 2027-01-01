@@ -44,6 +44,17 @@ struct EventData {
     std::vector<Record> triggers, actions;
 };
 
+struct Settings {
+    std::string title, environment;
+    int fog, saves, starts;
+    float zoom;
+    bool reverse;
+};
+struct Review {
+    int starts = 0, repeated = 0, missingRoutes = 0, overlapping = 0;
+    std::vector<std::string> warnings;
+};
+
 class Document {
     friend class Compounds;
     using Bytes = std::vector<unsigned char>;
@@ -75,6 +86,9 @@ class Document {
     const Bytes &bytes() const { return state.bytes; }
     const std::vector<Object> &objects() const { return state.objects; }
     std::string title() const;
+    Settings settings() const;
+    void applySettings(const Settings &);
+    Review review() const;
     static const std::vector<std::string> &environments();
     std::string environment() const;
     int fogDistance() const;

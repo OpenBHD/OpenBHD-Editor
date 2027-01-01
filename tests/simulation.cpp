@@ -40,6 +40,10 @@ static void openings(const std::filesystem::path &game) {
     check(std::any_of(pixels.begin(), pixels.end(),
                       [&](uint32_t p) { return p != pixels.front(); }),
           "Blank opening frame");
+    std::vector<uint32_t> hud;
+    sim.render(hud, 960, 540);
+    check(hud.size() == pixels.size() && hud != pixels && sim.state().tick == 20,
+          "Campaign HUD and weapon");
     std::cout << code << " fired " << state.fired << ", unsupported "
               << state.unsupported << '\n';
   }
@@ -86,8 +90,7 @@ static void play(const std::filesystem::path &game) {
   Simulation probe;
   probe.begin(game, "BH01", blank, "",
               {'B', 'H', 'D', 'T', 'E', 'R', 'R', '1', 0, 0, 0, 0}, 2);
-  check(probe.state().events[0].due == .25 &&
-            probe.state().events[1].tests == "0",
+  check(probe.state().events[0].due == .25 && probe.state().events[1].tests == "0",
         "Pending event");
   auto &hit = probe.step(30, 0);
   check(hit.hit && hit.tick == 5 && hit.visible[0] && hit.completed[0] &&
@@ -97,9 +100,59 @@ static void play(const std::filesystem::path &game) {
   check(!probe.step(1, 0).hit && probe.state().tick == 6, "Resume breakpoint");
   check(!bhd::EventRuntime::observer && sim.state().tick == 20,
         "Probe leaked into another session");
+  std::vector<uint32_t> firstPerson;
+  reject([&] { probe.render(firstPerson, 1, 128); });
+  probe.render(firstPerson, 640, 360);
+  auto bare = probe.capture(640, 360);
+  check(firstPerson.size() == bare.size() && firstPerson != bare &&
+            probe.state().tick == 6,
+        "HUD overlay and paused clock");
+  Simulation::Input input;
+  input.forward = 2;
+  reject([&] { probe.play(input); });
+  input = {};
+  input.action = "unsupported";
+  reject([&] { probe.play(input); });
+  input = {};
+  input.pitch = std::numeric_limits<double>::infinity();
+  reject([&] { probe.play(input); });
+  check(probe.state().tick == 6, "Invalid input advanced time");
+  double heading = probe.state().heading, x = probe.state().x, y = probe.state().y;
+  input = {};
+  input.yaw = 22;
+  input.pitch = 65;
+  input.forward = 1;
+  input.right = -1;
+  input.lean = 1;
+  input.sight = true;
+  input.action = "night";
+  probe.play(input);
+  check(probe.state().tick == 7 && probe.state().pitch == 45 && probe.state().night &&
+            probe.state().aim > 0 &&
+            std::abs(std::remainder(probe.state().heading - heading - 22, 360.)) < .01,
+        "Relative camera and night vision");
+  check(std::hypot(probe.state().x - x, probe.state().y - y) > .01, "Movement");
+  probe.render(firstPerson, 640, 360);
+  check(firstPerson != bare, "Sight and night vision frame");
+  input = {};
+  input.pressed = true;
+  int rounds = probe.state().ammo;
+  probe.play(input);
+  check(probe.state().ammo < rounds, "Weapon input");
+  for (auto action : {"reload", "stand", "crouch", "prone", "jump", "primary", "charge",
+                      "detonator", "use", "mount", "board", "view"}) {
+    input = {};
+    input.action = action;
+    probe.play(input);
+  }
+  check(probe.state().tick == 20 && probe.state().aim == 0 && probe.state().night,
+        "One tick per action");
+  probe.render(firstPerson, 320, 240);
+  check(firstPerson.size() == 320 * 240, "Resized first-person view");
+  reject([&] { probe.begin(game, "BH01", blank, "", {}, 1, {1, 2, 3}); });
+  check(probe.state().tick == 20, "Failed model replacement discarded session");
   probe.stop();
-  check(!probe.active() && sim.step(1).tick == 21,
-        "Independent simulation lifetime");
+  check(!probe.active() && sim.step(1).tick == 21, "Independent simulation lifetime");
 }
 #endif
 int main(int argc, char **argv) {
@@ -109,6 +162,9 @@ int main(int argc, char **argv) {
   reject([&] { s.step(1); });
   reject([&] { s.watch(1); });
   reject([&] { s.capture(); });
+  reject([&] { s.play({}); });
+  std::vector<uint32_t> inactive;
+  reject([&] { s.render(inactive, 640, 480); });
   reject([&] { s.begin({}, "BH01", {}, "", {}); });
 #ifdef OPENBHD_ENGINE
   if (argc != 2 && !(argc == 3 && std::string(argv[2]) == "--all"))

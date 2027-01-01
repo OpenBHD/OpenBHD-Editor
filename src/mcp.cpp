@@ -1,4 +1,5 @@
 #include "mcp.hpp"
+#include "mod_project.hpp"
 #include <iostream>
 #ifndef OPENBHD_MCP
 int runMcp(const std::filesystem::path &, const std::string &, const std::filesystem::path &,
@@ -95,6 +96,8 @@ const std::map<string, editor::Property> fields = {
 #include "navigation_mcp.inl"
 #include "cinema_mcp.inl"
 #include "assets_mcp.inl"
+void check(bool);
+#include "mod_mcp.inl"
 Json tools(bool edit, bool live) {
     Json result = Json::array();
     bool writing = false;
@@ -160,7 +163,7 @@ Json tools(bool edit, bool live) {
         {{"start", number(1, 1048577)}, {"count", number(1, 500)}});
     add("terrain_inspect", "Read water height and visible surface elevation in metres.",
         {{"x", pos}, {"y", pos}}, {"x", "y"});
-    add("mission_validate", "Check starts and duplicate serials. No simulation.", Json::object());
+    add("mission_validate", "Check starts, serials and missing patrol routes. No simulation.", Json::object());
     add("viewport_focus", "Select and focus by index or unique ssn.", target);
     add("viewport_camera", "Adjust this session's camera. Select an object by index.",
         {{"index", idx},
@@ -178,9 +181,9 @@ Json tools(bool edit, bool live) {
     add("viewport_capture", "Render the session camera as a 960 by 540 PNG.", Json::object());
 #endif
     if (edit) {
-        if (!live) assetTools(add,number,writing);
+        if (!live) {assetTools(add,number,writing);modTools(add,number,writing);}
         writing = true;
-        if (!live) assetTools(add,number,writing);
+        if (!live) {assetTools(add,number,writing);modTools(add,number,writing);}
         navigationTools(add,number,true);
         cinemaTools(add,number,true);
         add("environment_set","Set the mission sky and fog distance in metres. Zero inherits the preset.",{{"preset",{{"type","string"},{"enum",editor::Document::environments()}}},{"fog",number(0,65535)}},{"preset","fog"});
@@ -190,6 +193,12 @@ Json tools(bool edit, bool live) {
         add("mission_new", "Use an installed map with a single start and empty script.",
             {{"code", code}, {"title", {{"type", "string"}, {"maxLength", 31}}}},
             {"code", "title"});
+        add("mission_settings", "Update mission header fields and player count in one undo step.",
+            {{"title", {{"type","string"},{"maxLength",31}}},
+             {"environment", {{"type","string"},{"enum",editor::Document::environments()}}},
+             {"fog", number(0,65535)}, {"saveLimit", number(0,9)},
+             {"starts",number(1,4)}, {"reverse",{{"type","boolean"}}},
+             {"zoom",{{"type","number"},{"minimum",0},{"maximum",.99999}}}});
         add("mission_starts", "Set one to four player starts.",
             {{"count", number(1, 4)}, {"spacing", number(1, 20, "number")}}, {"count"});
         add("marker_place",
@@ -323,6 +332,7 @@ fs::path destination(const fs::path &game, const fs::path &workspace) {
 #endif
 
 struct Session {
+    ProjectSession project;
     Editor &app;
     editor::Document &doc;
     View &view;
@@ -470,6 +480,10 @@ struct Session {
     Json call(const string &name, const Json &args, const string &code) {
         Json result;
         auto &objects = doc.objects();
+        if(name.rfind("mod_",0)==0){
+            check(!app.liveMcp && !workspace.empty() && destination(game,workspace)==workspace);
+            return {{"type","text"},{"text",project.call(workspace,app,name,args).dump()}};
+        }
         if(name.rfind("asset_",0)==0){check(!app.liveMcp && !workspace.empty() && destination(game,workspace)==workspace);return assetCall(workspace,name,args);}
         syncScript();
 #ifdef OPENBHD_ENGINE
@@ -503,6 +517,21 @@ struct Session {
             syncScript();
             result = {
                 {"code", app.base}, {"objects", doc.objects().size()}, {"title", doc.title()}};
+        } else if (name == "mission_settings") {
+            check(!args.empty());
+            auto data=doc.settings();
+            const auto count=data.starts;
+            data.title=args.value("title",data.title);
+            data.environment=args.value("environment",data.environment);
+            data.fog=args.value("fog",data.fog);
+            data.saves=args.value("saveLimit",data.saves);
+            data.zoom=args.value("zoom",data.zoom);
+            data.reverse=args.value("reverse",data.reverse);
+            data.starts=args.value("starts",count);
+            doc.applySettings(data);
+            if (data.starts!=count)
+                selected=int(doc.starts().at(0));
+            result={{"title",data.title},{"starts",data.starts},{"dirty",doc.dirty()}};
         } else if (name == "mission_starts") {
             app.setStarts(args.at("count"), args.value("spacing", 1.5));
             result = {{"starts", doc.starts()}, {"coop", doc.coop()}};
@@ -573,7 +602,7 @@ struct Session {
             if (name == "area_update")
                 doc.replaceArea(i, args.at("record").get<editor::Record>());
             result = {{"index", i}, {"record", doc.area(i)}};
-        } else if (name == "mission_inspect" || name == "editor_status")
+        } else if (name == "mission_inspect" || name == "editor_status") {
             result = {{"code", code},
                       {"title", doc.title()},
                       {"objects", objects.size()},
@@ -588,7 +617,13 @@ struct Session {
                       {"canUndo", doc.canUndo()},
                       {"canRedo", doc.canRedo()},
                       {"canPaste", doc.canPaste()}};
-        else if (name == "script_read")
+            if(name=="mission_inspect"){
+                auto info=doc.settings();
+                result.update({{"starts",info.starts},{"environment",info.environment},
+                               {"fog",info.fog},{"saveLimit",info.saves},
+                               {"zoom",info.zoom},{"reverse",info.reverse}});
+            }
+        } else if (name == "script_read")
             result = readScript(args.value("start", 1), args.value("count", 100));
         else if (name == "script_replace") {
             check(!workspace.empty() && revision == args.at("revision") && revision < 1000000);
@@ -687,15 +722,10 @@ struct Session {
             save(code, folder);
             result = {{"folder", folder}, {"file", code + ".bms"}};
         } else if (name == "mission_validate") {
-            int starts = 0, repeats = 0;
-            std::set<int> ids;
-            for (auto &o : objects) {
-                starts += o.type == 6001;
-                repeats += !ids.insert(o.id).second;
-            }
-            result = {{"decoded", true},
-                      {"playerStarts", starts},
-                      {"repeatedSerials", repeats},
+            const auto report = doc.review();
+            result = {{"decoded", true}, {"playerStarts", report.starts},
+                      {"repeatedSerials", report.repeated}, {"missingRoutes",report.missingRoutes},
+                      {"overlappingStarts",report.overlapping},{"warnings",report.warnings},
                       {"simulationTested", false}};
         } else if (name == "viewport_camera" || name == "viewport_focus") {
             if (args.contains("index") || name == "viewport_focus") {

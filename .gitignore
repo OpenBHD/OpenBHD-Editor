@@ -40,3 +40,5 @@ finishes.bin
 *.cine
 *.land
 *.compounds
+*.models
+*.mod.json

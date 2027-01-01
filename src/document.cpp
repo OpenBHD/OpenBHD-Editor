@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <cstring>
+#include <set>
 namespace editor {
 namespace {
 using Bytes = std::vector<unsigned char>;
@@ -328,27 +330,101 @@ Selection Document::setStarts(int count, double spacing) {
     return starts();
 }
 
+static void writeTitle(Bytes &b, const std::string &name) {
+    // SDL supplies UTF-8. The BMS header has 31 Latin-1 bytes plus a NUL.
+    std::fill_n(b.begin() + 4, 32, 0);
+    size_t offset = 4;
+    for (size_t i = 0; i < name.size(); ++i) {
+        unsigned char ch = name[i];
+        if (ch >= 128) {
+            require((ch == 194 || ch == 195) && i + 1 < name.size() &&
+                        (name[i + 1] & 192) == 128,
+                    "Use Latin-1 characters in mission titles");
+            ch = static_cast<unsigned char>(((ch & 3) << 6) | (name[++i] & 63));
+        }
+        require(ch != 0 && offset < 35, "Use at most 31 characters without NUL");
+        b[offset++] = ch;
+    }
+}
+Settings Document::settings() const {
+    require(!bytes().empty(), "Open a mission first.");
+    uint32_t bits = get(bytes(), 572);
+    float zoom;
+    static_assert(sizeof(zoom) == sizeof(bits));
+    std::memcpy(&zoom, &bits, sizeof(bits));
+    return {title(), environment(), fogDistance(), bytes()[555], int(starts().size()),
+            zoom, bool(bytes()[136] & 32)};
+}
+void Document::applySettings(const Settings &value) {
+    auto before = settings();
+    Bytes b = bytes();
+    if (value.title != before.title) {
+        require(value.title.find_first_not_of(" ") != std::string::npos &&
+                    value.title.find_first_of("\r\n\t") == std::string::npos,
+                "Enter a single line for the mission title");
+        writeTitle(b, value.title);
+    }
+    if (value.environment != before.environment) {
+        require(std::find(environments().begin(), environments().end(), value.environment) != environments().end(),
+                "Choose a stock environment");
+        std::fill_n(b.begin()+220,16,0);
+        std::copy(value.environment.begin(),value.environment.end(),b.begin()+220);
+    }
+    require(value.fog >= 0 && value.fog <= 65535, "Fog must be between 0 and 65535");
+    put(b,158,uint32_t(value.fog),2);
+    if(value.saves != before.saves){
+        require(value.saves>=0 && value.saves<=9, "Save limit must be 0 to 9");
+        b[555]=static_cast<unsigned char>(value.saves);
+    }
+    if(value.zoom != before.zoom){
+        require(value.zoom>=0 && value.zoom<=.99999f, "Map zoom must be 0 to 0.99999");
+        uint32_t bits;
+        std::memcpy(&bits,&value.zoom,sizeof(bits));
+        put(b,572,bits);
+    }
+    b[136]=static_cast<unsigned char>((b[136]&~32) | (value.reverse?32:0));
+    if(value.starts != before.starts){
+        Document staged;
+        staged.loadBytes(std::move(b));
+        staged.setStarts(value.starts);
+        b=std::move(staged.state.bytes);
+    }
+    commit(std::move(b));
+}
+Review Document::review() const {
+    auto slots=starts();
+    Review result;
+    result.starts=int(slots.size());
+    std::set<int> ids, routes;
+    for (const auto &o:objects()){
+        if(!ids.insert(o.id).second)++result.repeated;
+        if(o.type==waypoint)routes.insert(o.route);
+    }
+    for(const auto &o:objects())
+        if(o.partition!=2 && o.route>=1 && o.route<=124 && !routes.count(o.route))
+            ++result.missingRoutes;
+    if(slots.size()<1 || slots.size()>4)result.warnings.push_back("Use one to four player starts.");
+    else {
+        if((slots.size()>1)!=coop())result.warnings.push_back("Co-op flag and player count differ.");
+        for(size_t a=0;a<slots.size();++a)for(size_t b=0;b<a;++b){
+            const auto &u=objects()[slots[a]],&v=objects()[slots[b]];
+            if(u.x==v.x && u.y==v.y && u.z==v.z)++result.overlapping;
+        }
+    }
+    if(result.overlapping)result.warnings.push_back("Player starts share a position.");
+    if(result.repeated)result.warnings.push_back("Repeated serial numbers: "+std::to_string(result.repeated));
+    if(result.missingRoutes)result.warnings.push_back("Objects with no matching waypoint: "+std::to_string(result.missingRoutes));
+    if(title().empty())result.warnings.push_back("The title is empty.");
+    return result;
+}
+
 Document Document::blank(const std::string &name) const {
     const auto slots = starts();
     require(!slots.empty(), "Missing player start");
     const auto &lead = objects()[slots.front()];
     Bytes b(bytes().begin(), bytes().begin() + state.first);
-    if (name != title()) {
-        // SDL supplies UTF-8. The BMS header has 31 Latin-1 bytes plus a NUL.
-        std::fill_n(b.begin() + 4, 32, 0);
-        size_t offset = 4;
-        for (size_t i = 0; i < name.size(); ++i) {
-            unsigned char ch = name[i];
-            if (ch >= 128) {
-                require((ch == 194 || ch == 195) && i + 1 < name.size() &&
-                            (name[i + 1] & 192) == 128,
-                        "Use Latin-1 characters in mission titles");
-                ch = static_cast<unsigned char>(((ch & 3) << 6) | (name[++i] & 63));
-            }
-            require(ch != 0 && offset < 35, "Use at most 31 characters without NUL");
-            b[offset++] = ch;
-        }
-    }
+    if (name != title())
+        writeTitle(b, name);
     b[139] = 0;
     for (int part = 0; part < 4; ++part)
         put(b, 164 + part * 4, part == lead.partition);
