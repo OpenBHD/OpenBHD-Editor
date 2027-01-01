@@ -71,7 +71,16 @@ struct Face {
       FT_Done_FreeType(library);
   }
 };
+struct FontConfig {
+  FontConfig() {
+    if (!FcInit())
+      throw std::runtime_error("Cannot initialize Fontconfig");
+  }
+  ~FontConfig() { FcFini(); }
+};
 FT_Face context(bool bold) {
+  // Reverse destruction order keeps Fontconfig alive until both faces close.
+  static FontConfig config;
   static Face regular(false), heavy(true);
   auto face = bold ? heavy.face : regular.face;
   if (!face)
