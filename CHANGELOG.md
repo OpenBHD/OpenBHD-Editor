@@ -1,0 +1,33 @@
+# Changelog
+
+## [0.1.0](docs/releases/0.1.0.md)
+
+First public preview for Windows and Linux x64.
+
+### Mission editing
+
+- Open installed Black Hawk Down and Team Sabre campaigns. Start a mission on existing terrain and save separate BMS v17 copies.
+- Move objects in 3D or on a map. Group buildings into compounds, place objects along paths and inspect density, elevation and slope.
+- Sculpt terrain, paint materials, adjust water level and preview weather and time of day.
+- Draw numbered routes with direction markers. Assign speed changes, holds and timed stops. Edit AIN navigation nodes, links and zones.
+- Edit events, scripts, dialogue, voice clips and opening and closing camera shots.
+
+### Playtesting and review
+
+- Run a silent solo test in the viewport or fullscreen. Pause, step, restart and return to editing.
+- Watch actors and objectives, break on events and inspect simulation history.
+- Record frame timings for a camera orbit or mission run. Compare baselines and copy measurements as CSV.
+
+### Models and mods
+
+- Import static meshes, including FBX and OBJ. Select connected parts, resize, rotate, duplicate and edit faces.
+- Author rigid animation, paint textures and export normal, roughness, metalness, height and packed maps.
+- Export static GLB models and package projects with dependency checks. Build models from JSON through the optional local MCP tools.
+
+### Workspace and files
+
+- Choose classic or modern themes, edit shortcuts, search commands and detach the camera, map and inspector.
+- Use software, OpenGL or Vulkan rendering. Restore window sizes and layouts on subsequent launches.
+- Stage mission files together before replacing originals. Preserve edits after failed imports and offer optional local Git history.
+
+See [current limitations](STATUS.md) and the [editor backlog](TODO.md).

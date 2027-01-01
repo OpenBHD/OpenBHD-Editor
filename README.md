@@ -6,13 +6,22 @@ A native C++17 mission editor for *Delta Force: Black Hawk Down* and *Team Sabre
 
 ![Marka Breakdown in the native editor with the terrain brush and player start inspector](docs/editor.webp)
 
-**In development.** Work on copies. Some tools from the earlier editor are still missing. See [Port status](STATUS.md).
+**0.1.0 is a development preview.** Work on copies and keep a backup of your mission folder. [Release notes](docs/releases/0.1.0.md) · [Changelog](CHANGELOG.md) · [Known limitations](STATUS.md) · [Contributor tasks](TODO.md)
+
+## Downloads
+
+| Platform | Recommended | Alternatives |
+| --- | --- | --- |
+| Windows x64 | [Installer](https://github.com/OpenBHD/OpenBHD-Editor/releases/download/v0.1.0/OpenBHD-Editor-Setup-x64.exe) | [Portable ZIP](https://github.com/OpenBHD/OpenBHD-Editor/releases/download/v0.1.0/OpenBHD-Editor-Windows-x64.zip) |
+| Linux x64 | [AppImage](https://github.com/OpenBHD/OpenBHD-Editor/releases/download/v0.1.0/OpenBHD-Editor-x86_64.AppImage) | [Flatpak](https://github.com/OpenBHD/OpenBHD-Editor/releases/download/v0.1.0/org.openbhd.Editor.flatpak) · [Portable ZIP](https://github.com/OpenBHD/OpenBHD-Editor/releases/download/v0.1.0/OpenBHD-Editor-Linux-x64.zip) |
+
+[SHA-256 checksums](https://github.com/OpenBHD/OpenBHD-Editor/releases/download/v0.1.0/SHA256SUMS) · [Installation guide](docs/desktop.md) · [All releases](https://github.com/OpenBHD/OpenBHD-Editor/releases)
 
 ## Open a mission
 
-1. Download a [successful build](https://github.com/OpenBHD/OpenBHD-Editor/actions/workflows/build.yml) for your platform. Extract the GitHub artifact.
-2. Choose the Windows installer, Linux AppImage or Flatpak. For the portable ZIP, extract it and run the editor in **OpenBHD-Editor/dist**. See [installation and desktop settings](docs/desktop.md).
-3. Choose a lesson in the welcome window or close it to work on your own. Select **Open campaign**, choose your installed game folder and pick a mission. Team Sabre maps require the expansion.
+1. Install Black Hawk Down. To open Team Sabre maps, install the expansion too.
+2. Install the editor or launch the AppImage. For a portable ZIP, extract it and run the editor in **OpenBHD-Editor/dist**.
+3. Choose a lesson in the welcome window or close it to work on your own. Select **Open campaign**, choose your installed game folder and pick a mission.
 4. Press **Ctrl+Shift+S** and choose a new BMS filename in a writable folder. Keep its script and terrain files alongside it. The game archives stay unchanged.
 
 Place the editor beside the OpenBHD and OpenBHD-Launcher folders to launch from the [launcher](https://github.com/OpenBHD/OpenBHD-Launcher). Use **F5** on a saved campaign copy for a solo playtest. Set `OPENBHD_CLIENT` to the executable path if you installed the game client elsewhere.

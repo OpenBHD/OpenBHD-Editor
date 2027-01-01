@@ -12,8 +12,10 @@ trap 'rm -rf "$tmp"' EXIT
 id=org.openbhd.Editor
 app="$tmp/OpenBHD-Editor"
 mkdir -p "$app/dist"
-cp LICENSE LICENSE-icons.txt LICENSE-json.txt README.md STATUS.md MCP.md "$app/"
-mkdir -p "$app/docs"
+cp LICENSE LICENSE-icons.txt LICENSE-json.txt README.md STATUS.md MCP.md CHANGELOG.md TODO.md "$app/"
+mkdir -p "$app/docs/releases" "$app/examples"
+cp docs/releases/*.md "$app/docs/releases/"
+cp examples/*.json "$app/examples/"
 mkdir -p "$app/tools"
 cp tools/classic.py "$app/tools/"
 cp docs/*.md "$app/docs/"
@@ -71,7 +73,7 @@ PY
         cp "packaging/$id.desktop" "$bundle/share/applications/"
         cp "packaging/$id.svg" "$bundle/share/icons/hicolor/scalable/apps/"
         cp "$app"/dist/* "$bundle/bin/"
-        cp -r "$app"/tools "$app"/docs "$app"/LICENSE* "$app"/*.md "$bundle/share/doc/$id/"
+        cp -r "$app"/tools "$app"/examples "$app"/docs "$app"/LICENSE* "$app"/*.md "$bundle/share/doc/$id/"
         if test -d "$app/third-party"; then cp -r "$app/third-party" "$bundle/share/doc/$id/"; fi
         image="$tmp/AppDir"
         mkdir "$image"

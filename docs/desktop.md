@@ -1,6 +1,6 @@
 # Desktop packages
 
-Download the package for your system from the [editor builds](https://github.com/OpenBHD/OpenBHD-Editor/actions/workflows/build.yml). Extract the GitHub artifact first. Game files, the OpenBHD client and mission projects are separate.
+Download the package for your system from the [editor releases](https://github.com/OpenBHD/OpenBHD-Editor/releases/latest). Game files, the OpenBHD client and mission projects are separate.
 
 ## Windows x64
 
