@@ -34,7 +34,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.build == 'yes'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -56,31 +56,35 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           OPENBHD_ENGINE: engine
+          OPENBHD_SENTRY_DSN: ${{ vars.OPENBHD_EDITOR_SENTRY_DSN }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y glslang-tools
+          sudo apt-get install -y glslang-tools cmake ninja-build curl tar python3 zip unzip file
           export GPU=1
           if [[ "$TARGET" == Windows ]]; then
-            sudo apt-get install -y g++-mingw-w64-x86-64-posix
+            sudo apt-get install -y g++-mingw-w64-x86-64-posix nsis
             sh tools/fetch_sdl_mingw.sh sdk
-            export CXX=x86_64-w64-mingw32-g++-posix SDL3_MINGW=sdk/x86_64-w64-mingw32
+            export CXX=x86_64-w64-mingw32-g++-posix CC=x86_64-w64-mingw32-gcc-posix
+            export SDL3_MINGW=sdk/x86_64-w64-mingw32
+            sh tools/build_assimp.sh deps/assimp windows
           else
             sudo apt-get install -y libsdl3-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core
             sudo apt-get install -y mesa-vulkan-drivers libvulkan1 libegl1 libgl1-mesa-dri libgl1
-            sh test.sh
+            sudo apt-get install -y libcurl4-openssl-dev desktop-file-utils flatpak ostree squashfs-tools
+            sh tools/package-report-test.sh
+            sh tools/build_assimp.sh deps/assimp
+            ASSIMP_ROOT="$PWD/deps/assimp" sh test.sh
             sh tests/gpu.sh
           fi
           sh tools/fetch_json.sh deps
-          export JSON_INCLUDE=deps
+          export JSON_INCLUDE=deps ASSIMP_ROOT="$PWD/deps/assimp"
           sh build.sh
-          mkdir OpenBHD-Editor
-          cp -r dist docs LICENSE LICENSE-icons.txt LICENSE-json.txt README.md STATUS.md MCP.md OpenBHD-Editor/
-          if [[ "$TARGET" == Windows ]]; then cp sdk/LICENSE.txt OpenBHD-Editor/dist/SDL3-LICENSE.txt; fi
-          zip -qr "OpenBHD-Editor-$TARGET-x64.zip" OpenBHD-Editor
+          sh tools/package.sh "$TARGET" dist packages
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: package-${{ matrix.target }}
-          path: '*.zip'
+          path: packages/*
+          compression-level: 0
           if-no-files-found: error
           retention-days: 10
   publish:
@@ -102,11 +106,16 @@ jobs:
           merge-multiple: true
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
-          subject-path: '*.zip'
+          subject-path: |
+            *.zip
+            *.exe
+            *.AppImage
+            *.flatpak
           create-storage-record: false
       - if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum *.zip > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes *.zip SHA256SUMS
+          files=(*.zip *.exe *.AppImage *.flatpak)
+          sha256sum "${files[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${files[@]}" SHA256SUMS

@@ -34,3 +34,9 @@ finishes.bin
 
 /deps/
 /sdk/
+
+/packages*/
+*.ain
+*.cine
+*.land
+*.compounds

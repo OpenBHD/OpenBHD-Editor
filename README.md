@@ -10,8 +10,8 @@ A native C++17 mission editor for *Delta Force: Black Hawk Down* and *Team Sabre
 
 ## Open a mission
 
-1. Download a [successful build](https://github.com/OpenBHD/OpenBHD-Editor/actions/workflows/build.yml) for your platform. Extract both archives.
-2. Start the executable inside **OpenBHD-Editor/dist**. On Linux install SDL3, FreeType, Fontconfig and a system font.
+1. Download a [successful build](https://github.com/OpenBHD/OpenBHD-Editor/actions/workflows/build.yml) for your platform. Extract the GitHub artifact.
+2. Choose the Windows installer, Linux AppImage or Flatpak. For the portable ZIP, extract it and run the editor in **OpenBHD-Editor/dist**. See [installation and desktop settings](docs/desktop.md).
 3. Choose a lesson in the welcome window or close it to work on your own. Select **Open campaign**, choose your installed game folder and pick a mission. Team Sabre maps require the expansion.
 4. Press **Ctrl+Shift+S** and choose a new BMS filename in a writable folder. Keep its script and terrain files alongside it. The game archives stay unchanged.
 
@@ -43,7 +43,11 @@ Open **Help** for tutorials and keyboard settings. Use **Appearance** to switch 
 - **Cinematics** sets up camera shots, subtitles and voice cues.
 - **Local history** saves optional Git checkpoints and restores copies. See [how to keep versions](docs/guide.md#keep-local-versions).
 - **Events** edits triggers, actions and timing. Apply your changes, then save the mission.
-- **Model viewer** previews scene models. **Import OBJ** opens a mesh for editing and rigid animation.
+- [Model editor](docs/model.md) creates meshes, imports OBJ and FBX, previews materials and animates rigid objects.
+- [Navigation](docs/navigation.md) edits AIN nodes, fills patrol zones and repairs links.
+- [Graphics and weather](docs/weather.md) previews dawn, daylight, dusk and night. Set visibility in metres.
+- **Dialogue** pairs subtitles and [voice recordings](docs/media.md) with mission events.
+- [Classic export](docs/classic.md) prepares an Instant Action copy for local testing.
 - **Benchmark** measures how quickly the editor draws the scene.
 - **Texture editor** paints BMP and TGA files and generates normal and roughness maps.
 - **Sound editor** trims, normalizes and fades 16-bit PCM WAV audio. See [Textures and dialogue](docs/media.md) for material settings and voice export.
@@ -75,6 +79,8 @@ dist/OpenBHD-Editor.exe "C:/Games/Delta Force Black Hawk Down" BH01
 ```
 
 Vulkan builds require `glslangValidator` on your path. Set `GPU=1` to require it or `GPU=0 OPENGL=0` for software only. Keep the shader files beside the executable.
+
+For FBX and other optional formats, run `sh tools/build_assimp.sh deps/assimp` and set `ASSIMP_ROOT` to the absolute path of that directory before building.
 
 Omit the JSON download and `JSON_INCLUDE` to build without MCP. Omit `OPENBHD_ENGINE` for a standalone object editor without campaign import.
 

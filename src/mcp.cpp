@@ -92,6 +92,9 @@ const std::map<string, editor::Property> fields = {
     {"attributes", editor::Property::Attributes},
     {"removeIfMore", editor::Property::RemoveIfMore},
     {"removeIfLess", editor::Property::RemoveIfLess}};
+#include "navigation_mcp.inl"
+#include "cinema_mcp.inl"
+#include "assets_mcp.inl"
 Json tools(bool edit, bool live) {
     Json result = Json::array();
     bool writing = false;
@@ -144,6 +147,9 @@ Json tools(bool edit, bool live) {
     add("area_inspect", "Read an area record. Coordinates are signed 16.16 fixed point.",
         {{"index", idx}}, {"index"});
     add("mission_inspect", "Read the loaded mission title and counts.", Json::object());
+    navigationTools(add,number,false);
+    cinemaTools(add, number, false);
+    add("environment_inspect","Read sky preset, fog distance and available skies.",Json::object());
     add("editor_status", "Session permissions, selection and history.", Json::object());
     add("mission_objects", "Page through filtered objects by zero-based index.", page);
     add("object_list", "List objects with optional type, group and route filters.", page);
@@ -172,7 +178,12 @@ Json tools(bool edit, bool live) {
     add("viewport_capture", "Render the session camera as a 960 by 540 PNG.", Json::object());
 #endif
     if (edit) {
+        if (!live) assetTools(add,number,writing);
         writing = true;
+        if (!live) assetTools(add,number,writing);
+        navigationTools(add,number,true);
+        cinemaTools(add,number,true);
+        add("environment_set","Set the mission sky and fog distance in metres. Zero inherits the preset.",{{"preset",{{"type","string"},{"enum",editor::Document::environments()}}},{"fog",number(0,65535)}},{"preset","fog"});
         const Json code = {{"type", "string"}, {"pattern", "^(BH|TS)[0-9]{2}$"}};
         add("mission_open", "Open an installed mission. Refuses to discard edits.",
             {{"code", code}}, {"code"});
@@ -275,6 +286,18 @@ Json tools(bool edit, bool live) {
         add("mission_save", "Save to a new named subfolder. Existing copies are never overwritten.",
             {{"name", {{"type", "string"}, {"pattern", "^[a-zA-Z0-9_-]{1,48}$"}}}}, {"name"});
     }
+    // A session can opt into just the tool families its client needs.
+    // Filtering happens before dispatch so omitted operations stay unavailable.
+    if(auto groups=std::getenv("OPENBHD_MCP_TOOLS");groups&&*groups){
+        string selected=string(",")+groups+",";
+        Json reduced=Json::array();
+        for(auto &tool:result){
+            string key=tool.at("name");
+            if(key=="editor_status" || selected.find(","+key.substr(0,key.find('_'))+",")!=string::npos)
+                reduced.push_back(std::move(tool));
+        }
+        return reduced;
+    }
     return result;
 }
 
@@ -364,7 +387,7 @@ struct Session {
                      {"x", o.x},
                      {"y", o.y},
                      {"z", o.z},
-                     {"heading", o.heading},
+                     {"pitch",o.pitch},{"heading", o.heading},
                      {"group", o.group},
                      {"route", o.route},
                      {"waypoint", o.waypoint},
@@ -392,6 +415,7 @@ struct Session {
         check(fs::create_directory(folder));
         auto file = folder / (code + ".bms"), meta = file, wac = folder / (code + ".wac");
         meta += ".base";
+        std::vector<fs::path> voices;
         bool baseWritten = false, scriptWritten = false;
         try {
             writeAtomic(meta, code);
@@ -400,16 +424,41 @@ struct Session {
                 writeAtomic(wac, script);
                 scriptWritten = true;
             }
+            // Only export referenced local clips. Cinema validates basenames on edit
+            // and decodes all copied WAVs before accepting a sequence.
+            uintmax_t remaining = 64u << 20;
+            for (const auto &track : app.cinema.tracks()) {
+                for (const auto &shot : track) {
+                    if (shot.voice.empty()) continue;
+                    fs::path clip(shot.voice);
+                    check(clip == clip.filename() && clip.extension() == ".wav");
+                    auto source = workspace / "voices" / clip;
+                    auto target = folder / "voices" / clip;
+                    if (std::find(voices.begin(), voices.end(), target) != voices.end()) continue;
+                    check(fs::is_directory(fs::symlink_status(source.parent_path())) &&
+                          fs::is_regular_file(fs::symlink_status(source)));
+                    auto size = fs::file_size(source);
+                    check(size && size <= remaining && size <= (8u << 20));
+                    remaining -= size;
+                    if (voices.empty()) check(fs::create_directory(target.parent_path()));
+                    voices.push_back(target);
+                    check(fs::copy_file(source, target));
+                }
+            }
             view.saveLand(file);
             doc.save(file);
             app.compounds.save(file);
             app.cinema.save(file, doc.events());
+            app.navigation.save(file);
             app.path = file;
             app.source = file.filename().u8string();
             app.script = Script{};
         } catch (...) {
             std::error_code ec;
-            fs::remove(fs::path(file).replace_extension(".land"), ec);
+            for (auto &voice : voices) fs::remove(voice, ec);
+            if (!voices.empty()) fs::remove(folder / "voices", ec);
+            for (auto extension : {".land", ".bms", ".compounds", ".cine", ".ain"})
+                fs::remove(fs::path(file).replace_extension(extension), ec);
             if (baseWritten)
                 fs::remove(meta, ec);
             if (scriptWritten)
@@ -421,6 +470,7 @@ struct Session {
     Json call(const string &name, const Json &args, const string &code) {
         Json result;
         auto &objects = doc.objects();
+        if(name.rfind("asset_",0)==0){check(!app.liveMcp && !workspace.empty() && destination(game,workspace)==workspace);return assetCall(workspace,name,args);}
         syncScript();
 #ifdef OPENBHD_ENGINE
         if (name == "mission_trace" || name == "playtest_capture" || name == "benchmark") {
@@ -429,7 +479,14 @@ struct Session {
             return previewTool(name, args, game, code, doc, script, view.landBytes(), revision);
         }
 #endif
-        if (name == "mission_open" || name == "mission_new") {
+        if(name.rfind("navigation_",0)==0) result=navigationCall(app.navigation,view,doc,name,args);
+        else if(name.rfind("cinematic_",0)==0) result=cinemaCall(app.cinema,doc.events(),name,args);
+        else if(name=="environment_inspect" || name=="environment_set"){
+            if(name=="environment_set")doc.setEnvironment(args.at("preset"),args.at("fog"));
+            result={{"preset",doc.environment()},{"fog",doc.fogDistance()}};
+            if(name=="environment_inspect")result["available"]=editor::Document::environments();
+        }
+        else if (name == "mission_open" || name == "mission_new") {
             check(!app.dirty());
             const string next = args.at("code");
             if (name == "mission_new") {
@@ -663,6 +720,8 @@ struct Session {
             // A shallow scene clone keeps editor picking and viewport dimensions intact.
             View preview = view;
             preview.split = false;
+            if(!app.liveMcp && !doc.environment().empty())
+                WeatherPanel::preview(preview,game,doc.environment(),doc.fogDistance());
             preview.draw(c, 0, 0, c.w, c.h, doc, selected);
             return pngFrame(std::move(c));
         }
@@ -698,6 +757,12 @@ bool valid(const Json &schema, const Json &args) {
     if (type == "string") {
         if (!args.is_string())
             return false;
+        if (schema.contains("maxLength")){
+            const auto &s=args.get_ref<const string&>();
+            size_t characters=0;
+            for(unsigned char c:s)characters+=(c&192)!=128;
+            if(characters>schema["maxLength"].get<size_t>())return false;
+        }
         if (!schema.contains("enum"))
             return true;
         for (auto &v : schema.at("enum"))

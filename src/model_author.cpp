@@ -18,7 +18,14 @@ enum EditButton {
   Previous,
   Play,
   Next,
-  Channel
+  Channel,
+  Animation = 100,
+  Mesh,
+  Material,
+  Operation = 110,
+  Tone = 120,
+  MaterialPreset = 130,
+  ClearMaps = 140
 };
 constexpr int side = 232, lastFrame = 200;
 static string value(double v) {
@@ -37,11 +44,23 @@ void ModelViewer::importObj(const fs::path &file) {
   *this = std::move(next);
 }
 void ModelViewer::exportObj(const fs::path &file) {
-  model::writeObj(file, imported, edit);
+  model::writeObj(file, geometry(), edit);
   saved = edit.revision;
-  status = "Exported geometry, UVs, normals and rigid keys.";
+  status = "Exported geometry, UVs, normals, material and rigid keys.";
 }
 void ModelViewer::remember() {
+  // Geometry snapshots are shared by material and keyframe changes.
+  size_t bytes = 0;
+  auto last = edit.geometry;
+  for (auto it = undo.rbegin(); it != undo.rend(); ++it) {
+    if (it->geometry && it->geometry != last)
+      bytes += it->geometry->corners.capacity() * sizeof(model::Corner);
+    if (bytes > 48 * 1024 * 1024) {
+      undo.erase(undo.begin(), it.base());
+      break;
+    }
+    last = it->geometry;
+  }
   if (undo.size() >= 50)
     undo.erase(undo.begin());
   undo.push_back(edit);
@@ -74,6 +93,39 @@ void ModelViewer::modify(int cmd) {
     to.push_back(std::move(edit));
     edit = std::move(from.back());
     from.pop_back();
+    extent = geometry().extent;
+    faces.clear();
+    face = -1;
+    return;
+  }
+  if (cmd >= Animation) {
+    if (cmd <= Material) {
+      tab = cmd - Animation;
+      faces.clear();
+      return;
+    }
+    if (cmd == ClearMaps) {
+      hasMaps = false;
+      maps = {};
+      return;
+    }
+    if (cmd >= MaterialPreset) {
+      constexpr model::Material presets[] = {{.46, .49, .51, .26, .94},
+                                             {.075, .09, .044, .73, .015},
+                                             {.54, .33, .15, .84, 0},
+                                             {.025, .025, .029, .7, 0}};
+      remember();
+      edit.material = presets[cmd - MaterialPreset];
+    } else if (cmd >= Tone) {
+      int slot = (cmd - Tone) / 2;
+      auto next =
+          std::clamp(edit.material[slot] + ((cmd - Tone) % 2 ? .05 : -.05), 0., 1.);
+      if (next != edit.material[slot]) {
+        remember();
+        edit.material[slot] = next;
+      }
+    } else
+      changeMesh(model::Operation(cmd - Operation));
     return;
   }
   if ((cmd == Remove && !edit.keys.count(frame)) ||
@@ -136,8 +188,10 @@ void ModelViewer::authorEvent(const SDL_Event &e) {
       modify(Next);
     else if (e.key.key == SDLK_K)
       modify(Key);
+    else if (e.key.key == SDLK_PAGEUP || e.key.key == SDLK_PAGEDOWN)
+      browse(e.key.key == SDLK_PAGEUP ? -1 : 1);
     else if (e.key.key == SDLK_DELETE)
-      modify(Remove);
+      modify(tab == 1 ? Operation + model::Erase : Remove);
   }
   auto at = [&](int x) {
     seek(
@@ -154,6 +208,12 @@ void ModelViewer::authorEvent(const SDL_Event &e) {
     for (auto &b : buttons)
       if (SDL_PointInRect(&pt, &b.r))
         return modify(b.code);
+    if (tab == 1 && pt.x >= 0 && pt.y >= 76 && pt.x < width - side &&
+        pt.y < height - 106) {
+      size_t id = size_t(pt.y - 76) * (width - side) + pt.x;
+      face = id < faces.size() ? faces[id] : -1;
+      status.clear();
+    }
   }
   if (e.type == SDL_EVENT_MOUSE_MOTION && scrub)
     at(int(e.motion.x));
@@ -179,9 +239,10 @@ void ModelViewer::author(Canvas &c, const Palette &p) {
     buttons.push_back({{x, y, w, 26}, code});
   };
   int x = edge + 10;
+  triangles = geometry().corners.size() / 3;
   c.text(x, 82, to_string(triangles) + (triangles == 1 ? " triangle" : " triangles"),
          p.text, true);
-  c.text(x, 104, imported.uv ? "Normals and UVs" : "Normals only", p.muted);
+  c.text(x, 104, geometry().uv ? "Normals and UVs" : "Normals only", p.muted);
   button(x, 132, 103, "Y up to Z up", Axis, edit.swapYZ);
   button(x + 108, 132, 103, "Mirror X", Mirror, edit.mirror);
   button(x, 163, 103, "Flip normals", Flip, edit.flip);
@@ -191,31 +252,72 @@ void ModelViewer::author(Canvas &c, const Palette &p) {
   button(x + 152, 194, 59, "Double", Larger);
   button(x, 225, 103, "Undo", Undo, false, "Undo");
   button(x + 108, 225, 103, "Redo", Redo, false, "Redo");
-  c.text(x, 269, "Rigid animation", p.text, true);
-  auto pose = model::sample(edit, frame);
-  const char *labels[] = {"East", "North", "Height", "Yaw", "Scale"};
-  for (int i = 0; i < 5; ++i) {
-    int y = 296 + i * 30;
-    c.text(x, y + 5, labels[i], p.muted);
-    button(x + 56, y, 29, "-", Channel + 2 * i);
-    c.text(x + 93, y + 5, value(pose[i]), p.text);
-    button(x + 182, y, 29, "+", Channel + 2 * i + 1);
+  button(x, 261, 74, "Animate", Animation, tab == 0);
+  button(x + 77, 261, 54, "Mesh", Mesh, tab == 1);
+  button(x + 134, 261, 77, "Material", Material, tab == 2);
+  if (tab == 1) {
+    c.text(x, 301, "Add a part", p.text, true);
+    const char *labels[] = {"Cube",    "Plane",     "Cylinder", "Sphere",
+                            "Extrude", "Subdivide", "Delete",   "Reverse"};
+    for (int i = 0; i < 8; i++)
+      button(x + (i % 2) * 108, (i < 4 ? 326 : 434) + (i % 4 / 2) * 31, 103, labels[i],
+             Operation + i);
+    c.text(x, 407, face < 0 ? "Select a triangle" : "Triangle " + to_string(face + 1),
+           p.text, true);
+    c.text(x, 503, "Click a face to select it.", p.muted);
+    c.text(x, 524, "W shows triangle edges.", p.muted);
+  } else if (tab == 2) {
+    const char *labels[] = {"Red", "Green", "Blue", "Roughness", "Metalness"};
+    const char *preset[] = {"Steel", "Olive paint", "Sandstone", "Rubber"};
+    for (int i = 0; i < 5; i++) {
+      int y = 299 + i * 30;
+      c.text(x, y + 5, labels[i], p.muted);
+      button(x + 86, y, 28, "-", Tone + i * 2);
+      c.text(x + 121, y + 5, to_string(int(std::round(edit.material[i] * 100))) + "%",
+             p.text);
+      button(x + 183, y, 28, "+", Tone + i * 2 + 1);
+    }
+    c.text(x, 457, "Material presets", p.text, true);
+    for (int i = 0; i < 4; i++)
+      button(x + (i % 2) * 108, 482 + (i / 2) * 31, 103, preset[i], MaterialPreset + i);
+  } else {
+    auto pose = model::sample(edit, frame);
+    const char *labels[] = {"East", "North", "Height", "Yaw", "Scale"};
+    for (int i = 0; i < 5; ++i) {
+      int y = 296 + i * 30;
+      c.text(x, y + 5, labels[i], p.muted);
+      button(x + 56, y, 29, "-", Channel + 2 * i);
+      c.text(x + 93, y + 5, value(pose[i]), p.text);
+      button(x + 182, y, 29, "+", Channel + 2 * i + 1);
+    }
+    button(x, 454, 103, "Set key", Key, edit.keys.count(frame));
+    button(x + 108, 454, 103, "Remove key", Remove);
+    c.text(x, 493,
+           to_string(edit.keys.size()) +
+               (edit.keys.size() == 1 ? " key    20 fps" : " keys    20 fps"),
+           p.muted);
+    button(x, 518, 50, "Prev", Previous);
+    button(x + 55, 518, 98, running ? "Pause" : "Play", Play, running);
+    button(x + 158, 518, 53, "Next", Next);
   }
-  button(x, 454, 103, "Set key", Key, edit.keys.count(frame));
-  button(x + 108, 454, 103, "Remove key", Remove);
-  c.text(x, 493,
-         to_string(edit.keys.size()) +
-             (edit.keys.size() == 1 ? " key    20 fps" : " keys    20 fps"),
-         p.muted);
-  button(x, 518, 50, "Prev", Previous);
-  button(x + 55, 518, 98, running ? "Pause" : "Play", Play, running);
-  button(x + 158, 518, 53, "Next", Next);
+  if (tab == 2 && hasMaps)
+    button(x, 553, 211, "Clear preview maps", ClearMaps);
+  else if (tab == 2 && library.empty())
+    c.text(x, 559, "Drop TGA maps to preview", p.muted);
+  else if (!library.empty())
+    c.text(x, 559,
+           to_string(index + 1) + " of " + to_string(library.size()) +
+               "    PgUp   PgDn",
+           p.muted);
   importedMesh(c, 0, 76, edge, height - 182, p.accent);
   box(0, height - 106, edge, 74, p.base);
   c.text(16, height - 99,
          "Frame " + to_string(frame) + "    " + value(frame * .05) + " s", p.text,
          true);
-  c.text(202, height - 99, "Space plays    K sets a key    Delete removes it", p.muted);
+  c.text(202, height - 99,
+         tab == 1 ? "Delete removes the selected triangle"
+                  : "Space plays    K sets a key    Delete removes it",
+         p.muted);
   int track = edge - 32, baseline = height - 48;
   box(16, baseline, track, 1, p.line);
   for (int i = 0; i <= 10; ++i) {
@@ -225,21 +327,23 @@ void ModelViewer::author(Canvas &c, const Palette &p) {
   }
   for (auto &key : edit.keys)
     box(13 + key.first * track / lastFrame, baseline - 10, 7, 11, p.text);
-  box(15 + frame * track / lastFrame, baseline - 27, 3, 33, p.accent);
+  box(15 + frame * track / lastFrame, baseline - 10, 3, 16, p.accent);
   c.text(12, height - 24,
-         status.empty() ? "Drag to orbit    Wheel to zoom    Drag the timeline to "
-                          "scrub    Channel changes set a key"
+         status.empty() ? "Drag to orbit    Wheel to zoom    Drag the timeline to scrub"
                         : status,
          p.muted);
 }
 
 void ModelViewer::importedMesh(Canvas &out, int x, int y, int w, int h,
                                uint32_t accent) {
-  if (w <= 0 || h <= 0 || imported.corners.empty())
+  auto &shape = geometry();
+  if (tab == 1)
+    faces.assign(size_t(w) * h, -1);
+  if (w <= 0 || h <= 0 || shape.corners.empty())
     return;
   depth.assign(size_t(w) * h, std::numeric_limits<float>::infinity());
-  model::Transform tr(edit, imported.center, model::sample(edit, frame));
-  auto pivot = edit.center ? model::Vec{} : imported.center;
+  model::Transform tr(edit, shape.center, model::sample(edit, frame));
+  auto pivot = edit.center ? model::Vec{} : shape.center;
   double scale = .86 * std::min(w, h) * zoom / (extent * edit.scale);
   constexpr double rad = .017453292519943295;
   double c = std::cos(yaw * rad), s = std::sin(yaw * rad), u = std::cos(pitch * rad),
@@ -257,8 +361,24 @@ void ModelViewer::importedMesh(Canvas &out, int x, int y, int w, int h,
                   h * .5 - scale * (along * v + p.z * u), along * u - p.z * v,
                   .32 + .68 * key, n};
   };
-  for (size_t i = 0; i < imported.corners.size(); i += 3) {
-    const auto *f = imported.corners.data() + i;
+  for (size_t i = 0; i < shape.corners.size(); i += 3) {
+    const auto *f = shape.corners.data() + i;
+    bool useMaps = hasMaps && !texture && f[0].uv && f[1].uv && f[2].uv;
+    model::Vec tangent{}, bitangent{};
+    if (useMaps && maps[1].width) {
+      auto e1 = tr.rotate(f[1].p - f[0].p), e2 = tr.rotate(f[2].p - f[0].p);
+      double u1 = f[1].u - f[0].u, v1 = f[1].v - f[0].v, u2 = f[2].u - f[0].u,
+             v2 = f[2].v - f[0].v;
+      double det = u1 * v2 - u2 * v1;
+      if (std::abs(det) > 1e-10) {
+        auto normalize = [&](model::Vec a) {
+          return a *
+                 ((det < 0 ? -1. : 1.) / std::max(1e-12, std::hypot(a.x, a.y, a.z)));
+        };
+        tangent = normalize(e1 * v2 - e2 * v1);
+        bitangent = normalize(e2 * u1 - e1 * u2);
+      }
+    }
     auto a = project(f[0]), b = project(f[1]), q = project(f[2]);
     double ax = b.x - a.x, ay = b.y - a.y, bx = q.x - a.x, by = q.y - a.y;
     double area = ax * by - ay * bx;
@@ -281,21 +401,50 @@ void ModelViewer::importedMesh(Canvas &out, int x, int y, int w, int h,
         if (z >= old)
           continue;
         old = z;
-        uint32_t color = 0xd2d5d9;
+        if (tab == 1)
+          faces[size_t(j) * w + k] = int(i / 3);
+        auto n = a.normal * m + b.normal * p + q.normal * r;
+        auto material = edit.material;
+        if (useMaps) {
+          double tx = m * f[0].u + p * f[1].u + r * f[2].u,
+                 ty = m * f[0].v + p * f[1].v + r * f[2].v;
+          if (maps[0].width) {
+            auto rgb = maps[0].sample(tx, ty);
+            for (int channel = 0; channel < 3; channel++) {
+              double linear = ((rgb >> (16 - 8 * channel)) & 255) / 255.;
+              material[channel] = linear * linear;
+            }
+          }
+          if (maps[1].width) {
+            auto rgb = maps[1].sample(tx, ty);
+            auto mapped = tangent * ((rgb >> 16) / 127.5 - 1) +
+                          bitangent * (((rgb >> 8) & 255) / 127.5 - 1) +
+                          n * ((rgb & 255) / 127.5 - 1);
+            double length = std::hypot(mapped.x, mapped.y, mapped.z);
+            if (length > 1e-9)
+              n = mapped * (1 / length);
+          }
+          for (int j = 2; j < 4; ++j)
+            if (maps[j].width)
+              material[j + 1] = (maps[j].sample(tx, ty) & 255) / 255.;
+        }
+        uint32_t color = model::shade(material, n, {-s * u, -c * u, v}, flat);
         if (texture && f[0].uv && f[1].uv && f[2].uv) {
           int tx = int(std::floor((m * f[0].u + p * f[1].u + r * f[2].u) * 12));
           int ty = int(std::floor((m * f[0].v + p * f[1].v + r * f[2].v) * 12));
           color = (tx ^ ty) & 1 ? 0xe4e7d9 : 0x436f8b;
         }
         if (solo) {
-          auto n = a.normal * m + b.normal * p + q.normal * r;
+
           auto encode = [](double v) {
             return uint32_t(std::clamp(std::round((1 + v) * 127.5), 0., 255.));
           };
           color = (encode(n.x) << 16) | (encode(n.y) << 8) | encode(n.z);
-        } else if (!flat)
+        } else if (!flat && texture)
           color = surface::tint(0x0f1822, color,
                                 float(m * a.light + p * b.light + r * q.light));
+        if (tab == 1 && face == int(i / 3))
+          color = surface::tint(color, accent, .48f);
         if (wire && edge < .018)
           color = accent;
         out.pixels[size_t(j + y) * out.w + k + x] = color;

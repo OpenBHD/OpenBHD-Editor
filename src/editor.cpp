@@ -10,7 +10,10 @@ void Editor::modelFile(const string &path, bool exporting) {
       file += ".obj";
     model.exportObj(file);
   } else {
-    model.importObj(file);
+    if (cinema.visible() || versions.visible() || debugger.visible() || markerDialog ||
+        creating || areaPanel || bindings.visible() || audio || texture)
+      throw std::runtime_error("Close the current tool before importing a model");
+    model.importFile(file);
     modeling = true;
   }
 }
@@ -40,6 +43,7 @@ void Editor::reset() {
         const std::exception &) { /* A read-only profile can still open a campaign. */
     }
   }
+  weather=WeatherPanel{};
   versions.close();
   debugger.close();
   profile = Profile{};
@@ -102,6 +106,7 @@ void Editor::opened(const string &s) {
   assetsOnDisk.load(file);
   Cinema film;
   film.load(file, next.events());
+  navigation.load(file);
   cinema = std::move(film);
   compounds = std::move(assetsOnDisk);
   doc = std::move(next);
@@ -120,6 +125,7 @@ bool Editor::savedAs(const string &s) {
   auto file = fs::u8path(s);
   if (!file.has_extension())
     file += ".bms";
+  if (file != path && fs::exists(fs::symlink_status(fs::path(file).replace_extension(".ain"))))throw std::runtime_error("Navigation already exists. Choose a new name.");
   if (file != path && fs::exists(fs::path(file).replace_extension(".cine")))
     throw std::runtime_error("Cinematic file already exists. Choose a new name.");
   if (file != path && fs::exists(fs::path(file).replace_extension(".compounds")))
@@ -178,6 +184,7 @@ bool Editor::savedAs(const string &s) {
   view.saveLand(file);
   compounds.save(file);
   cinema.save(file, doc.events());
+  navigation.save(file);
   notice = "Saved " + source;
   title();
   return true;
@@ -193,7 +200,7 @@ bool Editor::save() {
     applyField();
   if (script.dirty() && !path.empty())
     script.save();
-  if (!cinema.dirty() && !compounds.dirty() && !doc.dirty() && !view.landDirty() &&
+  if (!navigation.dirty() && !cinema.dirty() && !compounds.dirty() && !doc.dirty() && !view.landDirty() &&
       !path.empty())
     return true;
   if (path.empty()) {
@@ -259,7 +266,8 @@ void Editor::action(string s) {
     filterCommands();
     return;
   }
-  if (s == "Import OBJ")
+  if (s == "New model") {model.create();modeling=true;return;}
+  if (s == "Import model")
     return requestModel(false);
   if (s == "Sound editor" || s == "Texture editor")
     return requestMedia(s == "Sound editor");
@@ -316,6 +324,9 @@ void Editor::action(string s) {
     sceneTools.open(*this);
     return;
   }
+  if(s=="Graphics and weather")return weather.open(view,game,doc);
+  if(s=="Navigation")return navigation.open(view,doc);
+  if(s=="Dialogue"){cinema.open(view,doc.events(),path);cinema.dialogue();return;}
   if (s == "Cinematics")
     return cinema.open(view, doc.events(), path);
   if (s == "Local history") {
@@ -515,6 +526,11 @@ void Editor::action(string s) {
   title();
 }
 void Editor::event(const SDL_Event &e) {
+  if(navigation.visible()){
+    if(e.type==SDL_EVENT_KEY_DOWN && e.key.key==SDLK_S && e.key.mod&SDL_KMOD_CTRL){if(navigation.commitPending(doc))save();}
+    else navigation.event(e,view,doc);
+    title();return;
+  }
   if (cinema.visible()) {
     if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_S &&
         e.key.mod & SDL_KMOD_CTRL)
@@ -646,6 +662,7 @@ void Editor::event(const SDL_Event &e) {
       }
     }
   }
+  if(menu<0&&weather.event(e,view,doc,notice)){title();return;}
   if (menu < 0 && sceneTools.event(e, *this))
     return;
   if (menu < 0 && paint.event(e, view, side, bar, width, height, notice)) {

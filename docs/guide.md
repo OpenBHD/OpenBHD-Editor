@@ -67,9 +67,13 @@ Open **Mission debugger** under **Tools**. Select an event and press F9 to set a
 
 The debugger runs a separate simulation with no player input. Restart it after editing the mission. Test scripted movement and combat in the client too.
 
+## Plan patrols and visibility
+
+Open [Navigation](navigation.md) to inspect the AIN graph. Select a junction and turn on **Node focus** to follow its links. Use [Graphics and weather](weather.md) to check visibility from the player start. For a local Instant Action test, follow the [Classic export guide](classic.md).
+
 ## Edit a mesh
 
-Use **Model viewer** to inspect a selected object. To edit a mesh, choose **Import OBJ** under **Tools**. Check the up axis, normals and scale. Use the UV checker before exporting.
+Use **Model viewer** to inspect a selected object. Use **New model** or drop a file or folder into the editor. The [model guide](model.md) covers supported formats, mesh operations and materials. Check the up axis, normals and scale. Use the UV checker before exporting.
 
 Scrub the timeline to frame zero and choose **Set key**. Move to another frame and change position, yaw or scale. Press Space to play. The ten-second track runs at 20 frames per second. Export a new OBJ and reopen it to check the result. The editor stores rigid keyframes in OBJ comments. Other applications may ignore or strip them. Skeletal animation and MTL files are unsupported.
 

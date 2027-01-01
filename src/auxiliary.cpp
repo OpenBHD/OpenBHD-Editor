@@ -21,14 +21,17 @@ class AuxiliaryView final : public AuxiliaryPane {
   void sync() {
     auto &main = editor.view;
     uint64_t next = main.land ? main.land->revision : 0;
-    if (main.data != view.data || main.land != view.land || revision != next)
+    if (main.data != view.data || main.land != view.land || revision != next) {
       view.cached = false;
+      view.sampleStep = 0;
+    }
     revision = next;
     view.data = main.data;
     view.land = main.land;
     view.water = main.water;
     view.spacing = main.spacing;
     view.groundMaterial = main.groundMaterial;
+    view.setAtmosphere(main.atmosphere);
     std::copy_n(main.show, 4, view.show);
   }
   void focus() {

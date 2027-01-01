@@ -68,7 +68,7 @@ ModelViewer::Request ModelViewer::event(const SDL_Event &e) {
     flat = !flat;
     break;
   case SDLK_T:
-    if (!tiles.empty() || imported.uv) {
+    if (!tiles.empty() || geometry().uv) {
       texture = !texture;
       if (!scene)
         solo = false;
@@ -110,7 +110,7 @@ void ModelViewer::draw(Canvas &c, const Palette &p) {
   c.text(14, 9, scene ? "Model viewer" : "Model editor", p.text, true);
   auto label = name + (scene ? "   Type " + to_string(type) : dirty() ? " *" : "");
   if (c.width(label, true) > width - 320)
-    label = dirty() ? "Edited OBJ *" : "Model";
+    label = dirty() ? "Edited model *" : "Model";
   c.text(151, 9, label, p.accent, true);
   c.text(width - 143, 9, "Esc   Close", p.muted);
   box(width - 32, 4, 26, 26, p.panel);
@@ -119,7 +119,7 @@ void ModelViewer::draw(Canvas &c, const Palette &p) {
   for (int i = 0; i < 5; ++i) {
     bool enabled = !tiles.empty() || (i != 2 && i != 3);
     box(8 + i * 120, 41, 117, 28, active[i] ? p.active : p.base);
-    if ((i == 3 && imported.uv) || (i == 2 && !scene))
+    if ((i == 3 && geometry().uv) || (i == 2 && !scene))
       enabled = true;
     c.text(20 + i * 120, 47,
            !scene && i == 3   ? "UV checker   T"
@@ -133,7 +133,7 @@ void ModelViewer::draw(Canvas &c, const Palette &p) {
   if (c.w >= 740) {
     box(613, 41, 120, 28, p.base);
     drawIcon(c, "Open", 621, 47, p.text);
-    c.text(644, 47, "Import OBJ", p.text);
+    c.text(644, 47, "Import model", p.text);
   }
   if (!scene) {
     box(738, 41, 120, 28, p.base);

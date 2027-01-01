@@ -35,6 +35,7 @@ struct Object {
     int type, id, partition, heading, team, group, route, waypoint;
     double x, y, z;
     std::string model;
+    int pitch=0;
 };
 
 using Record = std::array<int32_t, 8>;
@@ -74,6 +75,10 @@ class Document {
     const Bytes &bytes() const { return state.bytes; }
     const std::vector<Object> &objects() const { return state.objects; }
     std::string title() const;
+    static const std::vector<std::string> &environments();
+    std::string environment() const;
+    int fogDistance() const;
+    void setEnvironment(const std::string &name, int fog);
     Document blank(const std::string &title) const;
     Selection starts() const;
     Selection setStarts(int count, double spacing = 1.5);

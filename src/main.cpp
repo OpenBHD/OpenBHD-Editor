@@ -1,3 +1,4 @@
+#include "desktop.hpp"
 #include "campaign.hpp"
 #include "interface.hpp"
 #include "mcp.hpp"
@@ -24,6 +25,7 @@ int main(int argc, char **argv) {
       }
       return runMcp(fs::u8path(argv[2]), argv[3]);
     }
+    desktop::monitor();
     Editor app;
     app.loadSettings(argc == 1);
     if (argc == 3) {

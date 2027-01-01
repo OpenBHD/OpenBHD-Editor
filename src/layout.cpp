@@ -38,6 +38,7 @@ void Editor::draw(Canvas &canvas) {
   hints.clear();
   side = std::clamp(preferredSide, 252, std::max(252, width - 540));
   view.spacing = grids[gridIndex];
+  if(navigation.visible())return navigation.draw(canvas,p,view,doc);
   if (cinema.visible())
     return cinema.draw(canvas, p, view, doc);
   if (versions.visible())
@@ -100,6 +101,7 @@ void Editor::draw(Canvas &canvas) {
   label(std::max(x + 6, width - 12 - c->width(heading, true)), 5, heading, p.accent,
         true, width - x - 18);
   toolbar();
+  if(loaded() && hasScene)weather.sync(view,game,doc);
   if (loaded() && width > side + 4 && bottom > bar)
     view.draw(canvas, side, bar, width - side - 3, bottom - bar, doc, sel);
   else {
@@ -133,7 +135,13 @@ void Editor::draw(Canvas &canvas) {
     status = "Right drag to orbit     Middle drag to pan     Wheel to zoom";
   metrics.sample(SDL_GetTicks());
   string renderer = metrics.text() + "     " + preview::status();
-  int end = width - 12 - c->width(renderer);
+  int end = width - 27 - c->width(renderer);
+  for(int r=0;r<3;++r)
+    for(int k=0;k<=r;++k){
+      int x=width-6-5*k,y=height-6-5*(r-k);
+      rect(x+1,y+1,2,2,p.field);
+      rect(x,y,2,2,p.muted);
+    }
   label(end, bottom + 6, renderer, p.muted);
   label(side + 8, bottom + 6, status, p.muted, false, end - side - 20);
   if (appearance.visible()) {
@@ -150,6 +158,7 @@ void Editor::draw(Canvas &canvas) {
     return drawNew();
   paint.draw(*c, p, view);
   sceneTools.draw(*this);
+  weather.draw(canvas,p);
   learn.draw(*this);
   if (menu >= 0)
     menus(left);

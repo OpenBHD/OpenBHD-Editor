@@ -79,7 +79,7 @@ void Versions::select(int index) {
 }
 void Versions::save() {
   configure();
-  history.commit(message);
+  history.commit(message, rows.empty() ? string{} : rows.front().id);
   rows = history.list();
   mark = -1;
   select(0);

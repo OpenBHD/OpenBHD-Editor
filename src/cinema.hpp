@@ -18,12 +18,18 @@ public:
   static Shot capture(const View &);
   static Tracks decode(const std::string &, int events);
   static std::string encode(const Tracks &, int events);
+  void replace(Tracks next,int count){
+    auto checked=decode(encode(next,count),count);
+    film=std::move(checked);
+    modified=true;
+  }
   const Tracks &tracks() const { return film; }
   void load(const std::filesystem::path &, int events);
   void save(const std::filesystem::path &, int events);
   void open(View &, int events, const std::filesystem::path &);
   void event(const SDL_Event &, View &);
   void draw(Canvas &, const Palette &, View &, const editor::Document &);
+  void dialogue(){page=2;select(0);}
   bool visible() const { return bool(camera); }
   bool playing() const { return running; }
   bool dirty() const { return modified || field >= 0; }

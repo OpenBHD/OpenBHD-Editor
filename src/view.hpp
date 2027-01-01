@@ -18,8 +18,26 @@ struct Land;
 class View {
     friend class ModelViewer;
     friend class Paint;
+    friend class Navigation;
+    struct GroundSample {
+        uint32_t color=0xffffffff;
+        float level=0;
+    };
+    std::vector<GroundSample> sampleCache;
+    int sampleX=0,sampleY=0,sampleStep=0;
+    double sampleWater=0;
+    uint64_t sampleRevision=0;
     friend class AuxiliaryView;
     friend class Areas;
+    friend class WeatherPanel;
+    using Atmosphere = std::function<void(Canvas &, const View &, double, double)>;
+    std::shared_ptr<Atmosphere> atmosphere;
+    void setAtmosphere(std::shared_ptr<Atmosphere> next) {
+        if (atmosphere != next) {
+            atmosphere = std::move(next);
+            cached = false;
+        }
+    }
     std::shared_ptr<SceneData> data;
     std::shared_ptr<Land> land;
     double defaultWater = 0;
@@ -28,7 +46,7 @@ class View {
     int left = 0, upper = 0, w = 0, h = 0;
     std::vector<int> ids;
     std::vector<float> depth;
-    using Geometry = std::tuple<double, double, double, int, int, int>;
+    using Geometry = std::tuple<double, double, double, int, int, int,int>;
     std::vector<Geometry> geometry;
     std::array<double, 17> camera{};
     bool cached = false;

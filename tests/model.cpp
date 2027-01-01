@@ -90,6 +90,101 @@ static void importedModel() {
   assert(edit.keys.size() == 2 && model::sample(edit, 50)[3] == 2.5);
   assert(key(SDLK_ESCAPE) == ModelViewer::Request::Close);
   assert(key(SDLK_O, SDL_KMOD_CTRL) == ModelViewer::Request::Open);
+  m.importFile(folder);
+  key(SDLK_PAGEDOWN);
+  m.exportObj(target);
+  assert(model::readObj(target, edit).corners[0].p.x == 0);
+  // Navigating a folder must not discard unsaved changes.
+  key(SDLK_K);
+  key(SDLK_PAGEUP);
+  assert(m.dirty());
+  auto cube = model::changed({}, -1, model::Cube);
+  assert(cube.corners.size() == 36);
+  assert(model::changed({}, -1, model::Plane).corners.size() == 6);
+  assert(model::changed({}, -1, model::Sphere).corners.size() == 528 * 3);
+  assert(model::changed({}, -1, model::Cylinder).corners.size() == 96 * 3);
+  auto flipped = model::changed(cube, 0, model::Reverse);
+  assert(flipped.corners[0].n.x == -cube.corners[0].n.x);
+  auto divided = model::changed(cube, 0, model::Subdivide);
+  assert(divided.corners.size() == 45 && divided.uv);
+  m.create();
+  m.draw(c, colors[0]);
+  click(364, 305);
+  click(774, 444);
+  m.exportObj(target);
+  assert(model::readObj(target, edit).corners.size() == 54);
+  key(SDLK_DELETE);
+  m.exportObj(target);
+  assert(model::readObj(target, edit).corners.size() == 51);
+  key(SDLK_Z, SDL_KMOD_CTRL);
+  m.draw(c, colors[1]);
+  click(914, 275);
+  m.draw(c, colors[1]);
+  auto original = c.pixels;
+  click(766, 493);
+  m.draw(c, colors[1]);
+  assert(c.pixels != original);
+  m.exportObj(target);
+  assert(model::readObj(target, edit).corners.size() == 54 && edit.material[4] == .94);
+  auto image = folder / "base.tga";
+  std::vector<unsigned char> tga(18 + 3, 0);
+  tga[2] = 2;
+  tga[12] = tga[14] = 1;
+  tga[16] = 24;
+  tga[20] = 255;
+  std::ofstream(image, std::ios::binary)
+      .write(reinterpret_cast<const char *>(tga.data()), tga.size());
+  m.importFile(image);
+  key(SDLK_U);
+  m.draw(c, colors[0]);
+  assert(std::count(c.pixels.begin(), c.pixels.end(), 0xff0000u) > 100);
+  for (auto type : {"normal.tga", "roughness.tga", "metalness.tga"}) {
+    fs::rename(image, folder / type);
+    image = folder / type;
+    m.importFile(image);
+    m.draw(c, colors[0]);
+  }
+  click(800, 561);
+  m.draw(c, colors[0]);
+  assert(std::count(c.pixels.begin(), c.pixels.end(), 0xff0000u) < 100);
+  fs::remove(image);
+  m.importFile(target);
+  m.draw(c, colors[0]);
+  assert(!m.dirty());
+#ifdef OPENBHD_ASSIMP
+  auto ply = folder / "triangle.PLY";
+  std::ofstream(ply)
+      << "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float "
+         "y\nproperty float z\nelement face 1\nproperty list uchar int "
+         "vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n3 0 1 2\n";
+  m.importFile(ply);
+  m.exportObj(target);
+  assert(model::readObj(target, edit).corners.size() == 3);
+  fs::remove(ply);
+  auto binary = folder / "vertices.bin", gltf = folder / "triangle.gltf";
+  float vertices[] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+  std::ofstream(binary, std::ios::binary)
+      .write(reinterpret_cast<const char *>(vertices), sizeof(vertices));
+  auto source = [&](const char *uri) {
+    std::ofstream(gltf)
+        << R"({"asset":{"version":"2.0"},"buffers":[{"uri":")" << uri
+        << R"(","byteLength":36}],"bufferViews":[{"buffer":0,"byteLength":36}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","max":[1,1,0],"min":[0,0,0]}],"materials":[{"pbrMetallicRoughness":{"metallicFactor":0.75}}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";
+  };
+  source("vertices.bin");
+  m.importFile(gltf);
+  m.exportObj(target);
+  assert(model::readObj(target, edit).corners.size() == 3 && edit.material[4] == .75);
+  source(("../" + folder.filename().u8string() + "/vertices.bin").c_str());
+  m.create();
+  try {
+    m.importFile(gltf);
+    assert(false);
+  } catch (const std::runtime_error &) {
+  }
+  assert(m.dirty());
+  fs::remove(binary);
+  fs::remove(gltf);
+#endif
   fs::remove(input);
   fs::remove(target);
   fs::remove(folder);

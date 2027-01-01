@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OpenBHD Mission Editor
+GenericName=Mission Editor
+Comment=Create and test Black Hawk Down and Team Sabre missions
+Exec=OpenBHD-Editor %f
+Terminal=false
+Icon=org.openbhd.Editor
+Categories=Game;
+Keywords=OpenBHD;BHD;Team Sabre;Mission;
+StartupNotify=true

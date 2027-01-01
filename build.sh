@@ -9,12 +9,30 @@ case "$("$cxx" -dumpmachine)" in
         sdk=${SDL3_MINGW:?Set SDL3_MINGW to the SDL x86_64-w64-mingw32 directory}
         set -- -I"$sdk/include" "$sdk/lib/libSDL3.dll.a" -lgdi32 -lwinmm -lpsapi -mwindows -static -Wl,--dynamicbase,--high-entropy-va,--nxcompat
         cp "$sdk/bin/SDL3.dll" "$out/"
+        sh tools/package-icon.sh "$out"
+        windres=${WINDRES:-$("$cxx" -dumpmachine)-windres}
+        command -v "$windres" >/dev/null || windres=windres
+        "$windres" -i "$out/editor.rc" -o "$out/editor.res.o"
+        set -- "$out/editor.res.o" "$@"
         ext=.exe ;;
     *)
         # shellcheck disable=SC2046
         set -- $(pkg-config --cflags --libs 'sdl3 >= 3.2' fontconfig freetype2) -fPIE -pie -fstack-clash-protection -Wl,-z,relro,-z,now,-z,noexecstack
         ext= ;;
 esac
+if [ "${OPENBHD_REPORTS:-1}" = 0 ]; then
+    set -- -DOPENBHD_NO_REPORTS "$@"
+elif [ -n "${OPENBHD_SENTRY_DSN:-}" ]; then
+    if [ "$ext" = .exe ]; then set -- "$@" -lwinhttp
+    else set -- "$@" -lcurl
+    fi
+    set -- "-DOPENBHD_SENTRY_DSN=\"$OPENBHD_SENTRY_DSN\"" "$@"
+fi
+if [ -n "${ASSIMP_ROOT:-}" ]; then
+    set -- -DOPENBHD_ASSIMP -I"$ASSIMP_ROOT/include" "$@" -L"$ASSIMP_ROOT/lib" -lassimp -lzlibstatic
+elif [ -z "$ext" ] && pkg-config --exists assimp; then
+    set -- -DOPENBHD_ASSIMP "$@" $(pkg-config --libs --cflags assimp)
+fi
 if [ "${OPENGL:-1}" = 1 ]; then
     cp src/glscene.vert src/gpu.frag "$out/"
     set -- -DOPENBHD_GL "$@"

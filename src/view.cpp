@@ -122,8 +122,10 @@ void View::loadStream(std::istream &file) {
     }
     cached = false;
     other.reset();
+    sampleCache.clear();
     data = world;
     groundMaterial = {};
+    setAtmosphere({});
     land.reset();
     defaultWater = water = sea;
 }
@@ -217,7 +219,7 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
         return;
     const auto &objects = doc.objects();
     auto pose = [](const editor::Object &o) {
-        return Geometry{o.x, o.y, o.z, o.type, o.heading, o.partition};
+        return Geometry{o.x, o.y, o.z, o.type, o.heading, o.partition,o.pitch};
     };
     std::array<double, 17> state{double(spacing), x,
                                  y,
@@ -325,8 +327,23 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
             return;
         float inv = 1 / area;
         float ia = top ? 1 : 1 / a.d, ib = top ? 1 : 1 / b.d, ic = top ? 1 : 1 / c.d;
+        const int first=int(std::ceil(x0)),last=int(x1);
+        // A near-plane triangle may have a huge bounding box and touch only
+        // a few pixels on each row. Bound the scan without changing coverage.
+        const bool narrow=(x1-x0)*(y1-y0)>1024 && (x1-x0)*(y1-y0)>std::abs(area)*2;
         for (int j = int(std::ceil(y0)); j <= int(y1); j++) {
-            for (int i = int(std::ceil(x0)); i <= int(x1); i++) {
+            int start=first,end=last;
+            if(narrow){
+                float lo=x1,hi=x0;
+                auto edge=[&](const Screen& p,const Screen& q) {
+                    if (p.y==q.y || j<std::min(p.y,q.y) || j>std::max(p.y,q.y))return;
+                    float hit=p.x+(j-p.y)*(q.x-p.x)/(q.y-p.y);
+                    lo=std::min(lo,hit);hi=std::max(hi,hit);
+                };
+                edge(a,b);edge(b,c);edge(c,a);
+                if(hi>=lo){start=std::max(first,int(lo)-1);end=std::min(last,int(hi)+1);}
+            }
+            for (int i = start; i <= end; i++) {
                 float u = ((i - a.x) * by - (j - a.y) * bx) * inv,
                       v = ((j - a.y) * ax - (i - a.x) * ay) * inv, r = 1 - u - v;
                 if (u < 0 || v < 0 || r < 0)
@@ -412,9 +429,27 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
     if (!(std::abs(x) < 1e7 && std::abs(y) < 1e7 && std::isfinite(z)))
         return;
     int cx = int(x / step) * step, cy = int(y / step) * step;
+    constexpr int extent = 220;
+    constexpr int stride = extent*2+1;
+    // Cache terrain in world space across camera orbits. Never share mutable
+    // samples between the main view and a detached camera.
+    const uint64_t revision=land?land->revision:0;
+    if(data && !top && (sampleCache.empty() || sampleStep!=step || cx!=sampleX || cy!=sampleY || sampleWater!=water || sampleRevision!=revision)) {
+        sampleCache.assign(stride*stride,GroundSample{});
+        sampleStep=step;sampleX=cx;sampleY=cy;sampleWater=water;sampleRevision=revision;
+    }
     // Camera-space grid. Use the same sector addressing as the BHD preview
     // writer.
     auto terrain = [&](int i, int j, Color &shade, float &level) {
+        GroundSample* sample=nullptr;
+        if(data && !top) {
+            sample=&sampleCache[((j-cy)/step+extent)*stride+(i-cx)/step+extent];
+            if(sample->color!=0xffffffff){
+                shade=sample->color;
+                level=sample->level;
+                return m.camera(i-x,j-y,water-std::min(level,0.f)-z);
+            }
+        }
         int n = data ? data->index(i, j) : -1;
         double base = n < 0 ? 0 : data->heights[n] / 256.;
         shade = n < 0 || !data->colors[n] ? 0x566050 : data->colors[n];
@@ -432,11 +467,11 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
             float dy = float(soil(i, j + 1) - soil(i, j - 1)) * .5f;
             shade = surface::terrain(shade, dx, dy);
         }
+        if(sample)*sample={shade,level};
         return m.camera(i - x, j - y, std::max(base, water) - z);
     };
     // Skip off-screen strips before looking up their terrain samples. Height
     // can only decrease forward depth with the editor's downward pitch.
-    constexpr int extent = 220;
     int reachX = extent, reachY = extent;
     if (top) {
         reachX = int(std::min(double(extent), m.u * m.dist / (m.f * step) + 2));
@@ -510,15 +545,21 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
                     continue;
                 // Cull using the mesh bounding sphere before rotating every triangle.
                 const double radius = data->radius.at(o.type);
+                // A distant mesh must have ground under its full footprint.
+                // The camera depth limit alone admits trees outside the patch.
+                if (!top && std::max(std::abs(o.x-cx),std::abs(o.y-cy)) + radius > extent*step)
+                    continue;
                 const double reach = top ? m.dist : p.d + radius;
                 if (reach < .1 || std::abs(p.x) > m.u * reach / m.f + radius ||
                     std::abs(p.y) > m.v * reach / m.f + radius)
                     continue;
                 id = int(index);
                 double cs = std::cos(o.heading * rad), sn = std::sin(o.heading * rad);
+                double cp=std::cos(o.pitch*rad),sp=std::sin(o.pitch*rad);
                 auto transform = [&](const Vertex &a) {
-                    return m.camera(o.x - x + cs * a.x + sn * a.y, o.y - y + cs * a.y - sn * a.x,
-                                    o.z - z + a.z, a.u, a.v);
+                    auto forward=a.y*cp-a.z*sp;
+                    return m.camera(o.x - x + cs * a.x + sn * forward, o.y - y + cs * forward - sn * a.x,
+                                    o.z - z + a.z*cp+a.y*sp, a.u, a.v);
                 };
                 const auto &vertices = mesh->second;
                 for (size_t i = 0; i < vertices.size(); i += 3) {
@@ -539,6 +580,9 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
 #endif
     if(!ok){backend=preview::Backend::Software;drawScene();}
 #endif
+    // The software and GPU paths now share linear camera depth and object IDs.
+    if (!top && atmosphere)
+        (*atmosphere)(out, *this, m.v - m.f * m.t / std::max(.001, m.l), m.f);
     auto marker = [&](int index) {
         const auto &o = objects[index];
         if (!show[o.partition])
@@ -607,6 +651,7 @@ void View::draw(Canvas &out, int l, int t, int width, int height, const editor::
         aux.distance = distance;
         aux.water = water;
         aux.groundMaterial = groundMaterial;
+        aux.setAtmosphere(atmosphere);
         aux.grid = grid;
         aux.spacing = spacing;
         aux.wire = wire;
@@ -730,6 +775,8 @@ double View::soil(int i, int j) const {
 
 bool View::updated(bool changed) {
     if (changed) {
+        sampleStep=0;
+        if(other)other->sampleStep=0;
         cached = false;
         if (other)
             other->cached = false;
@@ -822,3 +869,5 @@ bool View::project(double east,double north,double height,int &px,int &py) const
     py=upper+int(v);
     return !inMap(px,py);
 }
+
+#include "navigation_mesh.inl"

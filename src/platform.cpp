@@ -1,3 +1,4 @@
+#include "desktop.hpp"
 #ifdef OPENBHD_GL
 #include "glscene.hpp"
 #endif
@@ -6,6 +7,7 @@
 #endif
 #include "platform.hpp"
 #include <cstdio>
+#include <filesystem>
 #include <memory>
 #include <stdexcept>
 
@@ -17,6 +19,7 @@ enum class Action {
   SaveAs,
   Quit,
   Drop,
+  DropModel,
   Audio,
   Texture,
   ImportObj,
@@ -52,8 +55,13 @@ void dialog(Action a) {
   static const SDL_DialogFileFilter wave = {"Wave audio", "wav"},
                                     image = {"Textures", "bmp;tga"};
   static const SDL_DialogFileFilter obj = {"Wavefront OBJ", "obj"};
+#ifdef OPENBHD_ASSIMP
+  static const SDL_DialogFileFilter models = {"3D models", "obj;fbx;stl;ply;3ds;dae;gltf;glb"};
+#else
+  static const auto &models = obj;
+#endif
   if (a == Action::ImportObj)
-    SDL_ShowOpenFileDialog(selected, nullptr, window, &obj, 1, nullptr, false);
+    SDL_ShowOpenFileDialog(selected, nullptr, window, &models, 1, nullptr, false);
   else if (a == Action::ExportObj)
     SDL_ShowSaveFileDialog(selected, nullptr, window, &obj, 1, nullptr);
   else if (a == Action::Texture || a == Action::Audio)
@@ -96,6 +104,8 @@ void guard(Action action) {
       return;
     }
   }
+  if (action == Action::DropModel)
+    return editor->modelFile(drop, false);
   if (action == Action::ImportObj)
     return dialog(action);
   editor->closeModel();
@@ -187,7 +197,17 @@ void dispatch(SDL_Event &e) {
       requestQuit();
     else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) {
       drop = e.drop.data;
-      guard(Action::Drop);
+      auto path = std::filesystem::u8path(drop);
+      auto ext = path.extension().u8string();
+      for (auto &ch : ext)
+        if (ch >= 'A' && ch <= 'Z')
+          ch += 32;
+      if (ext == ".tga" && !std::filesystem::is_directory(path))
+        editor->modelFile(drop, false);
+      else if (ext == ".bms" && !std::filesystem::is_directory(path))
+        guard(Action::Drop);
+      else
+        guard(Action::DropModel);
     } else
       editor->event(e);
   }
@@ -296,7 +316,16 @@ int run(App &app, const std::string &title, EventPump *pump) {
     check(SDL_Init(SDL_INIT_VIDEO));
     window = SDL_CreateWindow(title.c_str(), 1440, 900, SDL_WINDOW_RESIZABLE);
     check(window != nullptr);
+    desktop::attach(window);
     SDL_SetWindowMinimumSize(window, 960, 640);
+    SDL_SetWindowHitTest(window, [](SDL_Window *w,const SDL_Point *point,void*) SDLCALL {
+      int width=0,height=0;
+      SDL_GetWindowSize(w,&width,&height);
+      if(!(SDL_GetWindowFlags(w)&(SDL_WINDOW_MAXIMIZED|SDL_WINDOW_FULLSCREEN)) &&
+         width-point->x<=19 && height-point->y<=19)
+        return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+      return SDL_HITTEST_NORMAL;
+    },nullptr);
     resultEvent = SDL_RegisterEvents(1);
     check(resultEvent != 0);
     editor = &app;
@@ -366,6 +395,7 @@ int run(App &app, const std::string &title, EventPump *pump) {
   closeAuxiliary();
   app.finish();
   app.shutdown();
+  desktop::detach();
   if (window)
     SDL_DestroyWindow(window);
   window = nullptr;

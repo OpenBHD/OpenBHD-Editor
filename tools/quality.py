@@ -29,6 +29,14 @@ flags = ["clang++", "-std=c++17", "-pthread", "-O1", "-gline-tables-only",
          "-DOPENBHD_ENGINE", "-DOPENBHD_MCP", "-I", native, "-I", os.environ["JSON_INCLUDE"],
          *pkg("--cflags"), *sanitize]
 libs = pkg("--libs")
+if os.environ.get("ASSIMP_ROOT"):
+    sdk = Path(os.environ["ASSIMP_ROOT"])
+    flags.extend(["-DOPENBHD_ASSIMP", "-I", sdk / "include"])
+    libs.extend(["-L", sdk / "lib", "-lassimp", "-lzlibstatic"])
+elif subprocess.run(["pkg-config", "--exists", "assimp"]).returncode == 0:
+    deps.append("assimp")
+    flags.extend(["-DOPENBHD_ASSIMP", *pkg("--cflags")])
+    libs = pkg("--libs")
 
 
 def compile_unit(path):
@@ -65,11 +73,11 @@ with tempfile.TemporaryDirectory() as directory:
         print("Checking", name, flush=True)
         if name == "main":
             if game:
-                for script in ["tests/mcp.py", "tests/live.py"]:
+                for script in ["tests/mcp.py", "tests/live.py", "tests/assets_mcp.py", "tests/studio.py"]:
                     run(sys.executable, script, binary, game)
         elif name == "workspace":
             run(binary, work, *([game] if game else []))
-        elif name in {"debugger", "simulation"} or (game and name == "view"):
+        elif name in {"debugger", "simulation"} or (game and name in {"view","weather"}):
             run(binary, game)
         elif name in {"appearance", "bindings", "compound", "history", "land",
                       "learn", "paint", "texture", "versions", "cinema", "scene_tools"}:

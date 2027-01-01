@@ -30,6 +30,6 @@ Save the mission as a BMS file first if you want to add dialogue. The sound edit
 3. For precise volume control, enter a gain from minus 60 to plus 30 dB and click **Apply**. Check the peak before saving. Undo and reduce the gain if the waveform clips.
 4. To convert the entire recording, click the rate button until it shows the desired frequency and choose **Resample**. **Mix to mono** combines both channels. Use Ctrl+Z or Ctrl+Y to undo or redo an edit, including a conversion.
 5. Choose **Save copy** for a numbered WAV beside the source. For mission dialogue, enter a **Voice** name of up to 48 letters, digits, underscores or hyphens, without the file extension. Choose **Add to mission** to save the full recording under `voices` beside your BMS. Use a new name for each take.
-6. Open **Cinematics** and enter the exported filename, including `.wav`, for the shot or mission cue. Choose **Listen** to verify the recording. Save the mission and keep its `voices` folder with it.
+6. Open **Dialogue** for a mission cue or **Cinematics** for a camera shot. Enter the exported filename, including `.wav`, for the shot or mission cue. Choose **Listen** to verify the recording. Save the mission and keep its `voices` folder with it.
 
 See the [editor guide](guide.md) for camera setup and mission testing.

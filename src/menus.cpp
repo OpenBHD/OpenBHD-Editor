@@ -40,22 +40,23 @@ static const std::vector<std::vector<string>> items = {
      "Redo terrain"},
     {"Customize...", "Areas", "Place marker", "Scene tools", "Mission debugger",
      "Solo start", "2 player starts", "3 player starts", "4 player starts", "Events",
-     "Script", "Model viewer", "Import OBJ", "Texture editor", "Sound editor",
-     "Cinematics", "Benchmark"}};
+     "Script", "Model viewer", "New model","Import model", "Texture editor", "Sound editor",
+     "Cinematics","Dialogue","Navigation","Graphics and weather","Benchmark"}};
 
 void Editor::menus(int left) {
   int y = 27;
-  rect(left - 1, y - 1, 284, int(items[menu].size()) * 28 + 4, p.line);
+  const int rowHeight = std::min(28,(height-y-3)/int(items[menu].size()));
+  rect(left - 1, y - 1, 284, int(items[menu].size()) * rowHeight + 4, p.line);
   for (auto &s : items[menu]) {
-    rect(left, y, 282, 28, p.panel);
+    rect(left, y, 282, rowHeight, p.panel);
     bool active = menu == 4 && theme < 6 && s == items[4][theme];
     if (s == preview::name())
       active = true;
-    button(left, y, 282, 28, s, s, active, true, true);
+    button(left, y, 282, rowHeight, s, s, active, true, true);
     auto shortcut = bindings.label(s);
     if (!shortcut.empty())
       label(left + 272 - c->width(shortcut), y + 6, shortcut, p.muted);
-    y += 28;
+    y += rowHeight;
   }
 }
 void Editor::filterCommands() {

@@ -3,6 +3,8 @@
 #include "debugger.hpp"
 #include "versions.hpp"
 #include "cinema.hpp"
+#include "navigation.hpp"
+#include "weather.hpp"
 #include "metrics.hpp"
 #include "audio.hpp"
 #include "bindings.hpp"
@@ -55,6 +57,8 @@ struct Editor : App {
   Debugger debugger;
   Versions versions;
   Cinema cinema;
+  Navigation navigation;
+  WeatherPanel weather;
   Metrics metrics;
   bool layoutPending = false;
   void flushLayout();
@@ -191,7 +195,7 @@ struct Editor : App {
   void focus();
   void reset();
   bool dirty() const override {
-    return cinema.dirty() || (areaPanel && areas.dirty()) || compounds.dirty() ||
+    return navigation.dirty() || cinema.dirty() || (areaPanel && areas.dirty()) || compounds.dirty() ||
            (eventPanel && events.dirty()) || view.landDirty() || doc.dirty() ||
            script.dirty() || (field >= 0 && !entry.empty());
   }

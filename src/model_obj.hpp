@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -27,7 +28,14 @@ struct Mesh {
 // Offsets in metres, yaw in degrees, uniform scale.
 using Pose = std::array<double, 5>;
 constexpr Pose neutral{0, 0, 0, 0, 1};
+using Material = std::array<double, 5>; // Linear RGB, roughness, metalness.
+enum Operation { Cube, Plane, Cylinder, Sphere, Extrude, Subdivide, Erase, Reverse };
+Mesh changed(const Mesh &, int face, Operation);
+void bounds(Mesh &);
+uint32_t shade(const Material &, Vec normal, Vec eye, bool unlit);
 struct Edit {
+  Material material{.5, .52, .54, .46, .08};
+  std::shared_ptr<const Mesh> geometry;
   double scale = 1;
   bool mirror = false, swapYZ = false, flip = false, center = false;
   std::map<int, Pose> keys;

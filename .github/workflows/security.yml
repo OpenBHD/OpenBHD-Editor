@@ -96,6 +96,10 @@ jobs:
         run: sh tools/lint.sh
       - name: Fuzz mission data
         run: sh tests/fuzz.sh
+      - name: Test concurrent editing
+        run: sh tests/race.sh
+      - name: Check Classic export
+        run: python3 tests/classic.py
       - name: Run sanitizers and measure software coverage
         env:
           JSON_INCLUDE: deps

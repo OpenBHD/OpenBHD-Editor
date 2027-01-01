@@ -10,6 +10,7 @@ void Editor::loadCampaign(const fs::path &root, const string &code) {
   auto local = fs::absolute(root);
   auto catalog = std::make_unique<editor::Document>();
   catalog->loadBytes(next.bytes());
+  navigation.load({},local,code);
   doc = std::move(next);
   view = std::move(scene);
   templates = std::move(catalog);
@@ -45,6 +46,7 @@ void Editor::blank(const string &name) {
   // silently become part of the new project.
   if (!path.empty())
     loadCampaign(game, base);
+  navigation={};
   doc = std::move(fresh);
   compounds = {};
   cinema = {};

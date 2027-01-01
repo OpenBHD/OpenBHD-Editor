@@ -22,7 +22,7 @@ struct LivePipe::State {
   Uint32 event = 0;
   std::mutex lock;
   std::condition_variable ready;
-  bool done = false;
+  bool pending = false, done = false;
   std::atomic<bool> closing{false};
   std::string line, response;
 #ifdef _WIN32
@@ -68,6 +68,10 @@ struct LivePipe::State {
     return SDL_PushEvent(&request);
   }
   bool transact() {
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      pending = true;
+    }
     if (!post(0))
       return false;
     std::unique_lock<std::mutex> guard(lock);
@@ -141,6 +145,8 @@ LivePipe::LivePipe(Reply reply, std::function<void()> disconnect) : state(new St
 LivePipe::~LivePipe() { stop(); }
 void LivePipe::start() {
   auto &s = *state;
+  if (s.worker || s.closing)
+    throw std::runtime_error("This live session was already started or closed");
   s.event = SDL_RegisterEvents(1);
   if (!s.event)
     throw std::runtime_error("No available editor event");
@@ -156,11 +162,16 @@ bool LivePipe::handle(const SDL_Event &e, const Canvas &frame, bool busy) {
   auto &s = *state;
   if (e.type != s.event)
     return false;
+  if (s.closing)
+    return true;
   if (e.user.code) {
     s.disconnected();
     return true;
   }
   std::lock_guard<std::mutex> guard(s.lock);
+  if (!s.pending || s.closing)
+    return true;
+  s.pending = false;
   try {
     s.response = s.reply(s.line, frame, busy);
   } catch (...) {

@@ -72,11 +72,10 @@ struct Reader {
     return r;
   }
   void triangle(Ref a, Ref b, Ref c) {
-    auto area = cross(points[b.vertex] - points[a.vertex],
-                      points[c.vertex] - points[a.vertex]);
+    auto area =
+        cross(points[b.vertex] - points[a.vertex], points[c.vertex] - points[a.vertex]);
     auto normal = normalized(area);
-    require(mesh.corners.size() + 3 <= maxCorners,
-            "Limit the OBJ to 100000 triangles");
+    require(mesh.corners.size() + 3 <= maxCorners, "Limit the OBJ to 100000 triangles");
     for (auto r : {a, b, c}) {
       Corner v{points[r.vertex], r.normal >= 0 ? normals[r.normal] : normal};
       if (r.uv >= 0) {
@@ -119,11 +118,9 @@ struct Reader {
           continue;
         bool contains = false;
         for (auto p : poly) {
-          if (p.vertex == a.vertex || p.vertex == b.vertex ||
-              p.vertex == c.vertex)
+          if (p.vertex == a.vertex || p.vertex == b.vertex || p.vertex == c.vertex)
             continue;
-          if (orient(a, b, p) >= 0 && orient(b, c, p) >= 0 &&
-              orient(c, a, p) >= 0) {
+          if (orient(a, b, p) >= 0 && orient(b, c, p) >= 0 && orient(c, a, p) >= 0) {
             contains = true;
             break;
           }
@@ -147,10 +144,8 @@ struct Reader {
       auto &v = mesh.corners[i];
       if (smooth[i].first)
         v.n = normalized(sums.at(smooth[i]));
-      lo = {std::min(lo.x, v.p.x), std::min(lo.y, v.p.y),
-            std::min(lo.z, v.p.z)};
-      hi = {std::max(hi.x, v.p.x), std::max(hi.y, v.p.y),
-            std::max(hi.z, v.p.z)};
+      lo = {std::min(lo.x, v.p.x), std::min(lo.y, v.p.y), std::min(lo.z, v.p.z)};
+      hi = {std::max(hi.x, v.p.x), std::max(hi.y, v.p.y), std::max(hi.z, v.p.z)};
     }
     mesh.center = (lo + hi) * .5;
     Vec size = hi - lo;
@@ -175,12 +170,20 @@ Mesh readObj(const std::filesystem::path &file, Edit &edit) {
     require(bytes <= maxFile + 1 && line.size() <= 16384 &&
                 line.find('\0') == line.npos,
             "Invalid OBJ text");
+    if (line.rfind("# OpenBHD material ", 0) == 0) {
+      std::istringstream in(line.substr(19));
+      in.imbue(std::locale::classic());
+      for (auto &v : loaded.material) {
+        v = read(in);
+        require(v >= 0 && v <= 1, "Material value outside 0 to 1");
+      }
+      continue;
+    }
     if (line.rfind("# OpenBHD key ", 0) == 0) {
       std::istringstream in(line.substr(14));
       in.imbue(std::locale::classic());
       int frame;
-      require(bool(in >> frame) && frame >= 0 && frame <= 200,
-              "Invalid keyframe");
+      require(bool(in >> frame) && frame >= 0 && frame <= 200, "Invalid keyframe");
       Pose pose;
       for (auto &n : pose)
         n = read(in);
@@ -238,8 +241,7 @@ Vec Transform::rotate(Vec v) const {
   return {v.x * c - v.y * s, v.x * s + v.y * c, v.z};
 }
 Vec Transform::point(Vec v) const {
-  return (edit.center ? Vec{} : center) +
-         rotate(v - center) * (edit.scale * pose[4]) +
+  return (edit.center ? Vec{} : center) + rotate(v - center) * (edit.scale * pose[4]) +
          Vec{pose[0], pose[1], pose[2]};
 }
 Vec Transform::normal(Vec n) const { return rotate(n) * (edit.flip ? -1 : 1); }
@@ -259,14 +261,17 @@ Pose sample(const Edit &e, int frame) {
   return p;
 }
 
-void writeObj(const std::filesystem::path &file, const Mesh &mesh,
-              const Edit &edit) {
+void writeObj(const std::filesystem::path &file, const Mesh &mesh, const Edit &edit) {
   extension(file);
   require(!mesh.corners.empty(), "Import an OBJ before export");
   std::ostringstream out;
   out.imbue(std::locale::classic());
   out << std::setprecision(10)
       << "# OpenBHD mesh. Z up. Keys at 20 frames per second.\n";
+  out << "# OpenBHD material";
+  for (double channel : edit.material)
+    out << ' ' << channel;
+  out << '\n';
   for (auto &[frame, p] : edit.keys) {
     out << "# OpenBHD key " << frame;
     for (auto n : p)
@@ -290,8 +295,8 @@ void writeObj(const std::filesystem::path &file, const Mesh &mesh,
       out << "vn " << n.x << " " << n.y << " " << n.z << "\n";
     }
     out << "f";
-    for (int k : {0, edit.mirror != edit.flip ? 2 : 1,
-                  edit.mirror != edit.flip ? 1 : 2}) {
+    for (int k :
+         {0, edit.mirror != edit.flip ? 2 : 1, edit.mirror != edit.flip ? 1 : 2}) {
       out << " " << i + k + 1 << "/";
       if (tex[k])
         out << tex[k];

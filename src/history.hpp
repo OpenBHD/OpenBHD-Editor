@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,7 +27,9 @@ public:
   void open(const Path &prefs, const Path &mission,
             const std::vector<Path> &assets = {});
   std::vector<Revision> list() const;
-  std::string commit(const std::string &message);
+  // An empty expected head means the user saw no revisions.
+  std::string commit(const std::string &message,
+                     const std::optional<std::string> &expectedHead = std::nullopt);
   std::vector<std::string> compare(const std::string &id,
                                    const std::string &otherId = {}) const;
   Path restore(const std::string &id) const;

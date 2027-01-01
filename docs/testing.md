@@ -35,9 +35,30 @@ Report the editor revision, platform, driver, campaign code and steps to reprodu
 
 | Linux software suite | Lines | Functions | Branches |
 | --- | ---: | ---: | ---: |
-| Installed campaigns and synthetic projects | 87.57% | 90.76% | 69.05% |
-| Synthetic projects only | 71.66% | 75.99% | 57.47% |
+| Installed campaigns and synthetic projects | 88.44% | 91.52% | 70.36% |
 
 The installed campaign run enforces 85% line coverage for the instrumented editor source. The public workflow runs without game data. These numbers exclude graphics drivers, the separate GPU builds, test code, the campaign export helper and the OpenBHD engine. They measure code execution, not mission completion.
 
 Run `sh tools/lint.sh` for static analysis of the history, mission, live connection and metrics code. The security workflow also runs CodeQL. For dynamic security checks, the local MCP tests send malformed and out-of-range requests, try invalid save names and verify that stale script edits and writes during an active tool are rejected.
+
+## Reproduce an editing failure
+
+Run `SANITIZE=1 sh tests/properties.sh` to check random navigation graphs, mutation handling, rotated building geometry and document operations. Append a numeric seed to replay one case. Use `sh tests/race.sh` on Linux with Clang for concurrent checkpoints, restore conflicts and shutdown of a live MCP session. Run ThreadSanitizer separately from AddressSanitizer.
+
+Run `python3 tests/classic.py` to check mission staging without starting the game. For an installed campaign, run `python3 tests/studio.py dist/OpenBHD-Editor "$GAME"` to check scoped tool discovery, graph changes, dialogue export and recovery after a missing recording.
+
+## Profile a camera orbit
+
+On Linux, set `OPENBHD_ENGINE` to the engine checkout and `GAME` to the game directory. Run from the editor checkout.
+
+```sh
+native="$OPENBHD_ENGINE/native"
+work=$(mktemp -d)
+g++ -std=c++17 -pg -O2 -Isrc -DOPENBHD_ENGINE -I"$native" \
+  tools/orbit.cpp src/view.cpp src/campaign.cpp src/document.cpp \
+  "$native/runtime.cpp" "$native/world.cpp" -o "$work/orbit" $(pkg-config --cflags sdl3)
+GMON_OUT_PREFIX="$work/profile" "$work/orbit" "$GAME" BH01 90
+gprof -b "$work/orbit" "$work"/profile.*
+```
+
+The first pass turns the camera half a degree per frame. The second keeps it still to measure redraw cost with a warm cache. Compare median and 95th percentile frame times on the same machine. Peak memory covers the whole process, including campaign import. The disk counter measures blocks written by the process up to each sample.

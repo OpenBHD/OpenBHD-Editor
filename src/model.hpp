@@ -23,7 +23,24 @@ class ModelViewer {
   void mesh(Canvas &, int, int, int, int, uint32_t);
   uint32_t pixel(int, int) const;
 
+  struct Map {
+    int width = 0, height = 0;
+    std::vector<uint32_t> pixels;
+    uint32_t sample(double, double) const;
+  };
+  std::array<Map, 4> maps;
+  bool hasMaps = false;
+  void previewMap(const std::filesystem::path &);
   model::Mesh imported;
+  const model::Mesh &geometry() const {
+    return edit.geometry ? *edit.geometry : imported;
+  }
+  std::vector<std::filesystem::path> library;
+  size_t index = 0;
+  std::vector<int> faces;
+  int tab = 0, face = -1;
+  void browse(int);
+  void changeMesh(model::Operation);
   model::Edit edit;
   std::vector<model::Edit> undo, redo;
   uint64_t serial = 0, saved = 0;
@@ -45,6 +62,10 @@ class ModelViewer {
 
 public:
   enum class Request { None, Open, Save, Close };
+  const model::Mesh &assetMesh() const { return geometry(); }
+  const model::Edit &assetEdit() const { return edit; }
+  void create();
+  void importFile(const std::filesystem::path &);
   void importObj(const std::filesystem::path &);
   void exportObj(const std::filesystem::path &);
   bool dirty() const { return edit.revision != saved; }

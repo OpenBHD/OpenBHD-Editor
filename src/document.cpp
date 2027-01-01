@@ -129,7 +129,7 @@ Document::Snapshot Document::decode(Bytes b) {
         for (unsigned i = 0; i < get(b, 164 + part * 4); i++, p += stride)
             rows.push_back({int(word(b, p)), int(word(b, p + 8)), part, int16_t(word(b, p + 52)),
                             b[p + 67], b[p + 72], b[p + 73], b[p + 74], position(b, p + 16),
-                            position(b, p + 20), position(b, p + 24), label(b, p + 109, 8)});
+                            position(b, p + 20), position(b, p + 24), label(b, p + 109, 8),int16_t(word(b,p+54))});
     }
     return {std::move(b), std::move(rows), first};
 }
@@ -160,6 +160,40 @@ void Document::save(const std::filesystem::path &path) {
             "Use a .bms filename");
     writeAtomic(path, copy);
     saved.swap(copy);
+}
+const std::vector<std::string> &Document::environments() {
+    static const std::vector<std::string> names{
+        "dawn1", "dawn2", "dawn3", "dawn4", "dawn5",
+        "day1", "day2", "day3", "day4", "day5", "day6",
+        "dusk1", "dusk2", "dusk3", "dusk4",
+        "night1", "night2", "night3", "night4", "night5"};
+    return names;
+}
+std::string Document::environment() const {
+    require(!bytes().empty(), "Open a mission first.");
+    auto name = label(bytes(), 220, 16);
+    for (auto &c : name)
+        if (c >= 'A' && c <= 'Z')
+            c += 'a' - 'A';
+    return name;
+}
+int Document::fogDistance() const {
+    require(!bytes().empty(), "Open a mission first.");
+    return int(word(bytes(), 158));
+}
+void Document::setEnvironment(const std::string &name, int fog) {
+    auto current = environment();
+    require(std::find(environments().begin(), environments().end(), name) != environments().end(),
+            "Choose a stock environment.");
+    require(fog >= 0 && fog <= 65535, "Fog distance must be between 0 and 65535.");
+    auto b = bytes();
+    require(b.size() >= 616);
+    put(b, 158, uint32_t(fog), 2);
+    if (name != current) {
+        std::fill_n(b.begin() + 220, 16, 0);
+        std::copy(name.begin(), name.end(), b.begin() + 220);
+    }
+    commit(std::move(b));
 }
 std::string Document::title() const {
     return bytes().empty() ? std::string() : label(bytes(), 4, 32);

@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory() as root:
             call("mission_new", code="TS03", title="Blocked", error=-32602)
             if interactive:
                 window = subprocess.check_output(
-                    ["xdotool", "search", "--name", "OpenBHD Mission Editor"], text=True
+                    ["xdotool", "search", "--sync", "--onlyvisible", "--pid", str(client.pid)], text=True, timeout=10
                 ).splitlines()[-1]
                 subprocess.run(["xdotool", "windowfocus", window], check=True)
                 key("ctrl+z")

@@ -68,7 +68,7 @@ struct Protocol {
                              app.profile.running() || app.paint.visible() || app.audio ||
                              app.texture || app.modeling || app.sceneTools.visible() ||
                              app.debugger.visible() || app.versions.visible() ||
-                             app.cinema.visible())) {
+                             app.cinema.visible() || app.navigation.visible() || app.weather.visible())) {
                             fail(-32002, "Finish the active tool before changing the scene.");
                         } else {
                             Json content;

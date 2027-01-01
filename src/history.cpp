@@ -12,8 +12,9 @@ namespace editor {
 namespace {
 namespace fs = std::filesystem;
 using std::string;
-constexpr const char *companions[] = {".wac",  ".land",   ".compounds", ".mod.json",
-                                      ".cine", ".voices", ".animations"};
+constexpr const char *companions[] = {".wac",    ".land",      ".compounds",
+                                      ".ain",    ".mod.json",  ".cine",
+                                      ".voices", ".animations"};
 constexpr size_t maxFile = 64 * 1024 * 1024, maxTotal = 256 * 1024 * 1024;
 constexpr char branch[] = "refs/heads/mission";
 void require(bool condition, const char *why = "Invalid mission history") {
@@ -246,10 +247,34 @@ void History::open(const Path &prefs, const Path &file,
   auto identity = digest(
       next.run({"hash-object", "--no-filters", "--stdin"}, next.mission.u8string()));
   next.repository = root / (identity + ".git");
-  privateDirectory(next.repository);
-  if (!fs::exists(next.repository / "HEAD"))
+  // Publish a complete repository. A second editor can win the rename,
+  // but neither editor will see another process halfway through git init.
+  if (!fs::exists(fs::symlink_status(next.repository))) {
+    auto destination = next.repository;
+    next.repository += "." + std::to_string(std::random_device{}()) + ".init";
+    require(fs::create_directory(next.repository),
+            "Cannot create history staging folder");
+    struct Staging {
+      fs::path folder;
+      ~Staging() {
+        if (!folder.empty()) {
+          std::error_code ec;
+          fs::remove_all(folder, ec);
+        }
+      }
+    } stage{next.repository};
+    fs::permissions(next.repository, fs::perms::owner_all, fs::perm_options::replace);
     next.run({"init", "--quiet", "--bare", "--template=", "--object-format=sha1",
               "--initial-branch=mission"});
+    std::error_code ec;
+    fs::rename(next.repository, destination, ec);
+    if (!ec)
+      stage.folder.clear();
+    else
+      require(ordinary(destination, true), "Cannot initialize mission history");
+    next.repository = destination;
+  }
+  require(ordinary(next.repository, true), "History requires a private directory");
   for (auto path : {"objects", "refs", "refs/heads"})
     require(ordinary(next.repository / path, true));
   for (auto path : {"HEAD", "config"})
@@ -370,7 +395,8 @@ History::Tree History::snapshot(const string &id) const {
   require(result.count(mission.filename().u8string()) == 1);
   return result;
 }
-string History::commit(const string &message) {
+string History::commit(const string &message,
+                       const std::optional<string> &expectedHead) {
   require(!message.empty() && message.size() <= 160 &&
               message.find_first_not_of(' ') != string::npos &&
               std::none_of(message.begin(), message.end(),
@@ -378,6 +404,9 @@ string History::commit(const string &message) {
           "Enter a single-line message of up to 160 bytes");
   auto ref = run({"rev-parse", "--verify", "--quiet", branch}, {}, 128, true);
   auto old = ref.empty() ? string(40, '0') : digest(ref);
+  constexpr auto stale = "History changed in another editor. Reopen history to review "
+                         "the latest checkpoint.";
+  require(!expectedHead || *expectedHead == (ref.empty() ? string{} : old), stale);
   auto files = working(true);
   string tree;
   for (auto &[key, blob] : files) {
@@ -396,7 +425,17 @@ string History::commit(const string &message) {
     args.push_back(old);
   }
   auto revision = digest(run(args, message + "\n"));
-  run({"update-ref", "--no-deref", branch, revision, old});
+  // Reject a mix of sidecars from different saves. update-ref then guards
+  // the separate race between two writers sharing the same parent.
+  require(files == working(false),
+          "Mission files changed while saving history. Retry the checkpoint.");
+  try {
+    run({"update-ref", "--no-deref", branch, revision, old});
+  } catch (const std::runtime_error &) {
+    require(ref == run({"rev-parse", "--verify", "--quiet", branch}, {}, 128, true),
+            stale);
+    throw;
+  }
   return revision;
 }
 std::vector<string> History::compare(const string &id, const string &other) const {

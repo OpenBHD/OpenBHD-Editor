@@ -10,6 +10,15 @@ OPENBHD_ENGINE=../OpenBHD JSON_INCLUDE=/tmp/editor-deps sh build.sh
 python3 tests/mcp.py dist/OpenBHD-Editor "$GAME"
 ```
 
+## Limit the tool list
+
+Set `OPENBHD_MCP_TOOLS=mission,navigation,environment,cinematic` in the client process environment to advertise and accept just these families plus `editor_status`. Omit the variable for all tools allowed by the session. Start with a few records. Request a screenshot only when a visual check matters.
+
+- Use `navigation_inspect` to read 16 nodes by default or up to 64 per call. Pass the returned `next` as `start`. See [graph editing](docs/navigation.md).
+- Call `environment_inspect` for available skies. Use `environment_set` with `preset` and `fog` in metres. Zero inherits the preset.
+- Call `cinematic_list` with track `intro`, `outro` or `dialogue`. Use `cinematic_edit` to append a cue or supply an index to change it. For example, send `{"track":"dialogue","delay":1,"subtitle":"Move out","voice":"go.wav"}`. Put the recording in `voices/go.wav` under the session workspace before saving. Each clip can use up to 8 MiB and the mission can reference up to 64 MiB.
+- Use the [asset tools](docs/assets-mcp.md) in a private editing session to inspect media or export a modified model.
+
 ## Review a mission
 
 Configure an MCP client with the editor executable as its command. Supply three arguments in order, `--mcp`, the absolute installation directory and a campaign code such as `BH01` or `TS03`. The process uses newline-delimited JSON-RPC over standard input and output. Send one request per line up to 64 KiB. Close the input stream to exit. Excessively long lines end the session.
