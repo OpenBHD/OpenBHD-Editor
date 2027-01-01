@@ -59,6 +59,15 @@ NAMES = {
     "Waypoints": "waypoints", "Route lines": "route",
     "Animation editor": "clapperboard", "New texture": "image-plus",
     "Command palette": "square-terminal", "Dock all windows": "panels-top-left",
+    "Face": "triangle", "Part": "component", "Cube": "box", "Plane": "square-dashed",
+    "Cylinder": "cylinder", "Sphere": "globe", "Extrude": "bring-to-front",
+    "Subdivide": "grid-2x2", "Reverse": "flip-vertical", "Mirror X": "flip-horizontal",
+    "Recenter": "focus", "Set key": "diamond-plus", "Remove key": "diamond-minus",
+    "Prev": "step-back", "Next": "step-forward", "Play": "play",
+    "Copy CSV": "clipboard-copy", "Slowest": "timer", "Set baseline": "flag",
+    "Resume": "play", "Run again": "rotate-ccw", "Editor orbit": "orbit",
+    "Mission run": "monitor-play", "Normals": "axis-3d", "UV checker": "grid-2x2",
+    "Unlit": "sun", "Reset view": "rotate-ccw", "Isolate": "scan",
     "Minimize": "minus", "Maximize": "square",
 }
 

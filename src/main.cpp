@@ -8,6 +8,10 @@
 #endif
 int main(int argc, char **argv) {
   try {
+    if (argc == 2 && std::string(argv[1]) == "--version") {
+      std::cout << "OpenBHD Editor 0.1.0\n";
+      return 0;
+    }
     if (argc > 1 && (std::string(argv[1]) == "--mcp-edit" ||
                      std::string(argv[1]) == "--mcp-live")) {
       if (argc != 5 || !*argv[4]) {

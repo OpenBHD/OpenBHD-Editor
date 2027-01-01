@@ -123,13 +123,17 @@ void ModelViewer::draw(Canvas &c, const Palette &p) {
     box(8 + i * 120, 41, 117, 28, active[i] ? p.active : p.base);
     if ((i == 3 && geometry().uv) || (i == 2 && !scene))
       enabled = true;
-    c.text(20 + i * 120, 47,
-           !scene && i == 3   ? "UV checker   T"
-           : !scene && i == 2 ? "Normals   I"
-                              : commands[i].name,
-           active[i] ? p.accent
-           : enabled ? p.text
-                     : p.muted);
+    const auto ink = active[i] ? p.accent : enabled ? p.text : p.muted;
+    static constexpr const char *icons[] = {"Wireframe", "Unlit", "Isolate",
+                                             "Texture editor", "Reset view"};
+    const char *icon = !scene && i == 3 ? "UV checker"
+                       : !scene && i == 2 ? "Normals" : icons[i];
+    string caption = !scene && i == 3 ? "UV checker T"
+                     : !scene && i == 2 ? "Normals I" : commands[i].name;
+    if (c.width(caption) > 91)
+      caption.resize(caption.find_last_not_of(" ", caption.size() - 2) + 1);
+    drawIcon(c, icon, 14 + i * 120, 47, ink);
+    c.text(35 + i * 120, 47, caption, ink);
   }
   box(0, 76, edge, height - 108, p.field);
   if (c.w >= 740) {

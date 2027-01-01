@@ -156,8 +156,13 @@ void Profile::draw(Canvas &c, const Palette &p) {
                     bool enabled = true) {
     rect(x, y, w, 26, on ? p.accent : p.line);
     rect(x + 1, y + 1, w - 2, 24, on ? p.active : p.field);
-    text(x + (w - c.width(label)) / 2, y + 5, label,
-         enabled ? (on ? p.accent : p.text) : p.muted);
+    const auto ink = enabled ? (on ? p.accent : p.text) : p.muted;
+    const string icon = label == "Mission" ? "Mission run" : label;
+    const int space = w - c.width(label);
+    const int pad = space >= 26 && hasIcon(icon) ? 20 : 0;
+    if (pad)
+      drawIcon(c, icon, originX + x + (space - pad) / 2, originY + y + 5, ink);
+    text(x + (space + pad) / 2, y + 5, label, ink);
   };
   rect(0, 0, width, height, p.line);
   rect(1, 1, width - 2, height - 2, p.panel);

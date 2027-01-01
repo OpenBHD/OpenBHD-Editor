@@ -366,6 +366,22 @@ void ModelViewer::author(Canvas &c, const Palette &p) {
                     string icon = "") {
     box(x, y, w, 26, active ? p.accent : p.line);
     box(x + 1, y + 1, w - 2, 24, active ? p.active : p.field);
+    if (icon.empty() && code < Numeric) {
+      if (label == "+" || label == "-") {
+        icon = label == "+" ? "Increase" : "Decrease";
+        label.clear();
+      } else if (code == DuplicatePart || code == DeletePart)
+        icon = code == DuplicatePart ? "Duplicate" : "Delete";
+      else if (hasIcon(label))
+        icon = label;
+    }
+    if (c.width(label) + 24 > w && !label.empty())
+      icon.clear();
+    if (!icon.empty() && label.empty()) {
+      drawIcon(c, icon, x + (w - 16) / 2, y + 5, active ? p.accent : p.text);
+      buttons.push_back({{x, y, w, 26}, code});
+      return;
+    }
     int start = (w - c.width(label) - (icon.empty() ? 0 : 20)) / 2;
     auto ink = active ? p.accent : p.text;
     if (!icon.empty())
