@@ -8,9 +8,9 @@ import tempfile
 TOOL = Path(__file__).resolve().parents[1] / "tools" / "classic.py"
 
 
-def run(name="nightops", fail=False):
+def run(name="nightops", fail=False, mod=False):
     result = subprocess.run([sys.executable, str(TOOL), str(mission), str(output),
-                             "--name", name], capture_output=True, text=True, timeout=10)
+                             "--name", name, *(["--mod"] if mod else [])], capture_output=True, text=True, timeout=10)
     assert result.returncode == (2 if fail else 0), result.stderr
 
 
@@ -39,6 +39,13 @@ with tempfile.TemporaryDirectory() as root:
     assert len(list(output.iterdir())) == 3
     for src in (mission, script, graph):
         assert (output / ("harbor" + src.suffix.lower())).read_bytes() == src.read_bytes()
+    output = folder / "Night Patrol"
+    run("Harbor", mod=True)
+    run("Harbor", mod=True, fail=True)
+    assert list(output.iterdir()) == [output / "Files"]
+    assert len(list((output / "Files").iterdir())) == 3
+    for src in (mission, script, graph):
+        assert (output / "Files" / ("harbor" + src.suffix.lower())).read_bytes() == src.read_bytes()
     output = folder / "invalid"
     for src, bogus in ((mission, data[:-1]), (graph, b"NAI2"), (script, b"hello\0")):
         previous = src.read_bytes()

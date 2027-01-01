@@ -36,7 +36,7 @@ def validate(ext, data):
               "Invalid BMS event table")
 
 
-def stage(mission, output, name):
+def stage(mission, output, name, mod=False):
     check(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,7}", name)
           and not re.fullmatch(r"con|prn|aux|nul|(?:com|lpt)\d|(?:bh|ts)\d\d|(?:sp|ts)bhd_\d\d",
                                name.lower()), "Choose a new short mission name, for example nightops")
@@ -64,16 +64,21 @@ def stage(mission, output, name):
     check(".bms" in files, "Mission file not found")
     target = parent / output.name
     target.mkdir(mode=0o700)
+    destination = target / 'Files' if mod else target
     created = []
     try:
+        if mod:
+            destination.mkdir(mode=0o700)
         for ext, data in sorted(files.items()):
-            path = target / (name.lower() + ext)
+            path = destination / (name.lower() + ext)
             with path.open("xb") as stream:
                 created.append(path)
                 stream.write(data)
     except BaseException:
         for path in created:
             path.unlink()
+        if mod and destination.is_dir():
+            destination.rmdir()
         target.rmdir()
         raise
     return created
@@ -84,9 +89,11 @@ def main():
     parser.add_argument("mission", type=Path, help="Saved BMS mission copy")
     parser.add_argument("output", type=Path, help="New folder outside the game")
     parser.add_argument("--name", required=True, help="New loose file stem, up to eight characters")
+    parser.add_argument("--mod", action="store_true",
+                        help="Group the data under Files for OpenBHD Launcher")
     args = parser.parse_args()
     try:
-        files = stage(args.mission, args.output, args.name)
+        files = stage(args.mission, args.output, args.name, args.mod)
     except (ValueError, OSError) as error:
         parser.error(str(error))
     for path in files:

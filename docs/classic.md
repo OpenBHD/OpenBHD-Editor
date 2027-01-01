@@ -19,4 +19,14 @@ The tool creates `nightops.bms` and copies matching WAC and AIN files when prese
 3. Start the copy and select the mission in **Instant Action**. Check a visible change such as a different sky. Test scripts, AI routes and objectives separately.
 4. Remove only the files you added when finished.
 
-Team Sabre loaded a renamed loose mission and displayed its changed weather in local testing. Script execution, navigation behavior and launch through a mod folder remain unverified. Keep retail-derived missions and test files private.
+## Make a launcher mod
+
+Use the same short name as your own daytime mission to test a replacement. Save the night version in a different project folder. Then run this command outside the game folder.
+
+```sh
+python3 tools/classic.py ~/Missions/Night/BH01.bms "Night Patrol" --name harbor --mod
+```
+
+In [OpenBHD Launcher](https://github.com/OpenBHD/OpenBHD-Launcher), choose **Mod Folder**. Copy the whole **Night Patrol** directory there. Check that it contains **Files/harbor.bms**. Click **Refresh**, enable **Night Patrol** and turn off **Campaign Co-op**. Choose **Play**, then **Single Player** and **Instant Action**. Exit the game before disabling the mod to compare the original.
+
+Local testing with Team Sabre 1.4.0.20 under Wine confirmed the replacement sky and a WAC fog change. The launcher removed the session folder on exit. The original mission kept its checksum. These checks do not establish how Classic will use edited AIN routes. Keep retail-derived missions and test files private.
