@@ -55,7 +55,7 @@ bool checked(const Editor &a, const string &s) {
     return v.show[2];
   if (s == "People")
     return v.show[3];
-  return s == preview::name() ||
+  return s == preview::preference() ||
          (a.theme >= 0 && a.theme < 6 && s == sections[9].commands[a.theme]);
 }
 } // namespace

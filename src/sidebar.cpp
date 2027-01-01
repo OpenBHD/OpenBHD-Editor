@@ -2,6 +2,7 @@
 #include "catalogue.hpp"
 #include "icons.hpp"
 #include "interface.hpp"
+#include "renderer.hpp"
 #include <cstdio>
 
 void Editor::frame(int x, int y, int w, int h, bool inset) {
@@ -209,6 +210,7 @@ void Editor::loadSettings(bool welcome) {
     if (std::ifstream(prefs) >> n && n >= 0 && n <= 6)
       theme = n;
   }
+  preview::restore(prefs);
   readLayout();
   if (!prefs.empty()) {
     std::ifstream input(prefs.parent_path() / "campaign-root.txt", std::ios::binary);

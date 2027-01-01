@@ -186,11 +186,13 @@ struct Editor : App {
   int brushMode = 0;
   bool scripting = false, choosing = false;
   fs::path game, pendingGame;
-  void campaignFolder(const string &s) override {
-    pendingGame = fs::u8path(s);
-    choosing = true;
-    menu = -1;
-  }
+  string newKind, pickerKind;
+  bool levelSite = true;
+  void startNew(const string &kind);
+  void finishNew(const string &filename) override;
+  void beginPicker(const string &kind);
+  void campaignFolder(const string &s) override;
+  bool expansion = false;
   void campaigns();
   fs::path path, prefs, rememberedGame;
   string source, notice, entry;

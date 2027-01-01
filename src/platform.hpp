@@ -54,6 +54,7 @@ struct App {
   virtual bool animating() const { return false; }
   virtual void advance() {}
   virtual void finish() {}
+  virtual void finishNew(const std::string &) {}
   virtual void campaignFolder(const std::string &) {}
   virtual void opened(const std::string &path) = 0;
   virtual bool savedAs(const std::string &path) = 0;
@@ -73,6 +74,7 @@ void requestModel(bool exporting);
 void requestCloseModel();
 int unsaved(const char *);
 void requestCampaign();
+void requestProject();
 void requestSaveAs();
 void requestQuit();
 void setTitle(const std::string &title);

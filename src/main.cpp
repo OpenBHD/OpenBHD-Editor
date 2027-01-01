@@ -9,7 +9,7 @@
 int main(int argc, char **argv) {
   try {
     if (argc == 2 && std::string(argv[1]) == "--version") {
-      std::cout << "OpenBHD Editor 0.1.0\n";
+      std::cout << "OpenBHD Editor 0.2.0\n";
       return 0;
     }
     if (argc > 1 && (std::string(argv[1]) == "--mcp-edit" ||
@@ -37,7 +37,7 @@ int main(int argc, char **argv) {
     } else if (argc == 2)
       app.opened(argv[1]);
     else if (argc > 3)
-      throw std::runtime_error("Usage: OpenBHD-Editor [MISSION.bms | GAME CODE]");
+      throw std::runtime_error("Usage: OpenBHD-Editor [MISSION.bms | GAME [CODE]]");
     return run(app, "OpenBHD Mission Editor");
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

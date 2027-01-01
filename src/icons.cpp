@@ -791,6 +791,11 @@ constexpr Symbol icons[] = {
 };
 
 const char *lookup(std::string_view action) {
+  if (action == "New mission") action = "New";
+  if (action == "New map") action = "Mission map";
+  if (action == "New mod") action = "Mod manager";
+  if (action == "Select BHD folder") action = "Campaign";
+  if (action == "Auto renderer") action = "OpenGL";
   for (const auto &icon : icons)
     if (icon.action == action)
       return icon.mask;

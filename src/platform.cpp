@@ -17,6 +17,7 @@ enum class Action {
   None,
   Open,
   Campaign,
+  Project,
   SaveAs,
   Quit,
   Drop,
@@ -85,7 +86,7 @@ void dialog(Action a) {
                            a == Action::Audio ? &wave : &image, 1, nullptr, false);
   else if (a == Action::Campaign)
     SDL_ShowOpenFolderDialog(selected, nullptr, window, nullptr, false);
-  else if (a == Action::SaveAs)
+  else if (a == Action::SaveAs || a == Action::Project)
     SDL_ShowSaveFileDialog(selected, nullptr, window, filters, 2, nullptr);
   else
     SDL_ShowOpenFileDialog(selected, nullptr, window, filters, 2, nullptr, false);
@@ -220,6 +221,8 @@ void dispatch(SDL_Event &e) {
       editor->mediaOpened(path.get(), operation == Action::Audio);
     else if (operation == Action::Campaign)
       editor->campaignFolder(path.get());
+    else if (operation == Action::Project)
+      editor->finishNew(path.get());
     else if (operation == Action::Open)
       editor->opened(path.get());
     else if (operation == Action::SaveAs && editor->savedAs(path.get()))
@@ -236,7 +239,10 @@ void dispatch(SDL_Event &e) {
           ch += 32;
       if (ext == ".tga" && !std::filesystem::is_directory(path))
         editor->modelFile(drop, false);
-      else if (ext == ".bms" && !std::filesystem::is_directory(path))
+      else if ((ext == ".bms" && !std::filesystem::is_directory(path)) ||
+               (std::filesystem::is_directory(path) &&
+                std::filesystem::is_regular_file(path / "localres.pff") &&
+                std::filesystem::is_regular_file(path / "resource.pff")))
         guard(Action::Drop);
       else
         guard(Action::DropModel);
@@ -371,6 +377,10 @@ void requestNewTexture() {
 void requestMedia(bool audio) {
   if (pending == Action::None)
     dialog(audio ? Action::Audio : Action::Texture);
+}
+void requestProject() {
+  if (pending == Action::None)
+    dialog(Action::Project);
 }
 void requestCampaign() { guard(Action::Campaign); }
 void requestOpen() { guard(Action::Open); }

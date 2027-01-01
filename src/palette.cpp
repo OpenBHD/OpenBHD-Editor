@@ -26,7 +26,7 @@ string aliases(const string &name) {
     return "heat map density";
   if (name == "Map editor")
     return "level creator atlas";
-  if (name == "New")
+  if (name == "New mission" || name == "New map" || name == "New mod")
     return "create mission map";
   if (name == "Texture editor")
     return "paint pbr roughness normal metallic material";

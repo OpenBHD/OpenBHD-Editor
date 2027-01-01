@@ -17,6 +17,18 @@ int main(int argc, char **argv) {
   Canvas canvas{w, h, std::vector<uint32_t>(w * h)};
   editor::Document d;
   View view;
+  if (argc == 4 && std::string(argv[1]) == "--startup") {
+    preview::restore(std::filesystem::path(argv[2]) / "appearance.txt");
+    for (int frame = 0; frame < 2; ++frame) {
+      view.yaw += 10;
+      view.draw(canvas, 0, 0, w, h, d, -1);
+      std::cout << preview::preference() << " started " << preview::status() << std::endl;
+      assert(preview::name() == argv[3]);
+    }
+    preview::change("Software");
+    SDL_Quit();
+    return 0;
+  }
   int failures = 0;
   auto compare = [&](const std::string &name, int selected) {
     auto start = Clock::now();
