@@ -68,3 +68,16 @@ The first pass turns the camera half a degree per frame. The second keeps it sti
 Open BH01, move an object without saving and start with F7. Verify the change, then press P and leave the window idle. The clock and frame should stay fixed. F10 should advance the clock by 50 ms. Press F11 and check that the view fills the display when you resume. Switch to another window and return. The test should be paused with the pointer released.
 
 Restart with F6, stop with Shift+F5 and check that the unsaved edit is still present. Repeat from the editor with Shift+F7. After stopping, verify the original window size and position.
+
+## Release 0.1.0
+
+The [tag workflow](https://github.com/OpenBHD/OpenBHD-Editor/actions/runs/53090073109) built and attested five x64 packages. Anonymous downloads matched both SHA256SUMS and the GitHub asset digests.
+
+| Published package | Check |
+| --- | --- |
+| Windows installer and ZIP | Installed under Wine on a private desktop. Compared the installed executable with the ZIP, opened a campaign, duplicated a model part and confirmed the unsaved prompt. Uninstall preserved a user file. |
+| Linux ZIP | Verified the version and ran the private MCP asset tests with an installed campaign. |
+| AppImage | Started with `--appimage-extract-and-run --version`. |
+| Flatpak | Imported the bundle into an isolated OSTree repository. |
+
+The tests did not exercise a physical Windows desktop, a mounted AppImage or a full Flatpak desktop session. See [remaining platform checks](../TODO.md#release-checks).

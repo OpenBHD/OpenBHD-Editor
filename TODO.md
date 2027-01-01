@@ -7,7 +7,7 @@ Start with the [current capabilities](STATUS.md) and [test instructions](docs/te
 - [x] Build the native Linux and Windows x64 editor with the same engine revision.
 - [x] Run the installed campaign suite, sanitizer checks, concurrent history tests and GPU comparisons.
 - [x] Exercise short writes, disk-full failures, failed replacements and retries without filling a disk.
-- [ ] **R1** Verify the public release. Fetch each package and SHA256SUMS from GitHub without signing in. Check the digest and inspect the release tag and immutability flag.
+- [x] **R1** Verified [0.1.0](https://github.com/OpenBHD/OpenBHD-Editor/releases/tag/v0.1.0). All five public packages matched SHA256SUMS and the GitHub asset digests. GitHub marked the release immutable.
 - [ ] **R2** Test on clean Windows 10 and 11 machines. Install as a standard user, open a campaign from a path with spaces and non-ASCII characters, save a copy, play it, uninstall and confirm that projects survive.
 - [ ] **R3** Test the AppImage on a clean desktop with and without FUSE. Install the Flatpak with a read-only game folder and a writable project folder. Confirm the portal can reopen the mission and its companion files after restarting.
 - [ ] **R4** Test an upgrade from this release before publishing a patch. Keep themes, keybindings and mission files intact. Use a new patch tag for every published fix.

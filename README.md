@@ -10,6 +10,8 @@ A native C++17 mission editor for *Delta Force: Black Hawk Down* and *Team Sabre
 
 ## Downloads
 
+[Editor screenshots and setup](https://openbhd.github.io/editor.html) · [Release 0.1.0](https://github.com/OpenBHD/OpenBHD-Editor/releases/tag/v0.1.0)
+
 | Platform | Recommended | Alternatives |
 | --- | --- | --- |
 | Windows x64 | [Installer](https://github.com/OpenBHD/OpenBHD-Editor/releases/download/v0.1.0/OpenBHD-Editor-Setup-x64.exe) | [Portable ZIP](https://github.com/OpenBHD/OpenBHD-Editor/releases/download/v0.1.0/OpenBHD-Editor-Windows-x64.zip) |
