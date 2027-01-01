@@ -94,8 +94,9 @@ void Editor::sidebar(int bottom) {
     frame(x, y + 4, 15, 15, true);
     if (on)
       drawIcon(*c, "Checked", x, y + 3, p.accent);
-    label(x + 21, y + 3, name, p.text, false, half - 24);
-    SDL_Rect box{x, y, half - 5, 23};
+    const int span = cmd == "Grid" || cmd == "Snap" ? right - 80 : half - 10;
+    label(x + 21, y + 3, name, p.text, false, span - 24);
+    SDL_Rect box{x, y, span, 23};
     learn.target(cmd, box);
     hits.push_back({box, [this, cmd] { action(cmd); }});
   };
@@ -113,7 +114,8 @@ void Editor::sidebar(int bottom) {
                           : snapIndex == 1 ? "0.5"
                                            : to_string(int(snaps[snapIndex])))
                        : to_string(grids[gridIndex]);
-      label(origin + right - 111, y + 4, value + " m", p.text);
+      const auto meters = value + " m";
+      label(origin + right - 64 - c->width(meters), y + 4, meters, p.text);
       for (int j = 0; j < 2; ++j) {
         int x = origin + right - 54 + j * 25;
         string cmd = j ? "Increase" : "Decrease";
@@ -172,7 +174,8 @@ void Editor::sidebar(int bottom) {
                            "Flags",
                            "Max players",
                            "Min players"};
-    int h = std::clamp((bottom - y - 93) / 8, 20, 29);
+    // Keep a gap above the action buttons at the minimum window height.
+    const int h = std::clamp((bottom - y - 93) / 8, 19, 29);
     for (int i = propertyPage * 8; i < propertyPage * 8 + 8; ++i, y += h) {
       char value[50];
       if (i < 3)

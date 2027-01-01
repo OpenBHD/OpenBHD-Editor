@@ -98,15 +98,24 @@ void Editor::draw(Canvas &canvas) {
   if (docked())
     rect(panelOrigin(), bar, side - 4, bottom - bar, p.panel);
   int x = menuBar();
-  if (width - x > 320) {
-    button(x + 8, 2, 216, 23, "Command palette   " + bindings.label("Command palette"),
-           "Command palette");
-    x += 232;
+  // Reserve the filename first. A compact palette button still exposes its shortcut.
+  const string heading = (liveMcp ? string("MCP active    ") : string()) + source;
+  const string marker = dirty() ? " *" : "";
+  const int right = width - 12 - c->width(marker, true);
+  const string palette = "Command palette   " + bindings.label("Command palette");
+  const int full = std::max(216, c->width(palette) + 36);
+  const int available = right - x - 16;
+  if (available >= 80) {
+    const int reserve = std::min(c->width(heading, true), 240);
+    const int size = available >= full + reserve ? full : 29;
+    button(x + 8, 2, size, 23, palette, "Command palette");
+    x += size + 8;
   }
-  const string heading =
-      (liveMcp ? string("MCP active    ") : string()) + source + (dirty() ? " *" : "");
-  label(std::max(x + 6, width - 12 - c->width(heading, true)), 5, heading, p.accent,
-        true, width - x - 18);
+  if (right > x + 20) {
+    const int left = std::max(x + 8, right - c->width(heading, true));
+    label(left, 5, heading, p.accent, true, right - left);
+    label(right, 5, marker, p.accent, true);
+  }
   toolbar();
   if(loaded() && hasScene)weather.sync(view,game,doc);
   if (loaded() && viewportRight() > viewportLeft() && bottom > bar)
@@ -130,7 +139,8 @@ void Editor::draw(Canvas &canvas) {
   if (loaded() && !hasScene) {
     int left = viewportLeft() + 10;
     button(left, bar + 10, 190, 31, "Select BHD folder...", "Select BHD folder", true);
-    label(left + 202, bar + 18, "Markers only", p.text, true);
+    if (viewportRight() - left > 310)
+      label(left + 202, bar + 18, "Markers only", p.text, true);
   }
   if (boxing) {
     int ex = std::clamp(mx, viewportLeft(), viewportRight() - 1);
@@ -144,10 +154,10 @@ void Editor::draw(Canvas &canvas) {
   }
   if (docked())
     sidebar(bottom);
-  label(10, bottom + 6,
-        to_string(doc.objects().size()) + " objects     " +
-            to_string(loaded() ? doc.events() : 0) + " events",
-        p.muted);
+  const string counts = to_string(doc.objects().size()) + " objects     " +
+                        to_string(loaded() ? doc.events() : 0) + " events";
+  const int statusLeft = std::clamp(c->width(counts) + 32, 200, 280);
+  label(10, bottom + 6, counts, p.muted, false, statusLeft - 24);
   string status = notice;
   if (!hover.empty())
     status = hover + "    " + bindings.label(hover);
@@ -167,7 +177,8 @@ void Editor::draw(Canvas &canvas) {
       rect(x,y,2,2,p.muted);
     }
   label(end, bottom + 6, renderer, p.muted);
-  label(263, bottom + 6, status, p.muted, false, end - 275);
+  if (end > statusLeft + 30)
+    label(statusLeft, bottom + 6, status, p.muted, false, end - statusLeft - 14);
   if (appearance.visible()) {
     appearance.draw(canvas, savedPalette);
     return;
