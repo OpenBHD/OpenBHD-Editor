@@ -12,7 +12,8 @@ static const std::vector<std::vector<string>> items = {
     {"Controls", "Find command"},
     {"Raise", "Lower", "Water +0.5", "Water -0.5", "Undo terrain",
      "Redo terrain"},
-    {"Customize...", "Events", "Script", "Model viewer", "Benchmark"}};
+    {"Customize...", "Events", "Script", "Model viewer", "Texture editor",
+     "Sound editor", "Benchmark"}};
 
 void Editor::menus(int left) {
   int y = 30;

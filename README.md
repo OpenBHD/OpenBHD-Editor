@@ -22,6 +22,7 @@ Place the editor beside the OpenBHD and OpenBHD-Launcher folders to launch from 
 | Orbit, pan, zoom | Right drag, middle drag, mouse wheel |
 | Select multiple objects | Ctrl+click or Shift+drag |
 | Find by type, name or serial | Ctrl+F |
+| Find a command | Ctrl+K |
 | Focus selection | F |
 | Copy, paste, duplicate | Ctrl+C, Ctrl+V, Ctrl+D |
 | Undo, redo | Ctrl+Z, Ctrl+Y |
@@ -30,13 +31,23 @@ Place the editor beside the OpenBHD and OpenBHD-Launcher folders to launch from 
 
 Use **View** for split view and the minimap. Use **Terrain** for elevation, water and terrain undo. Use **Appearance** to switch palettes or customize colors.
 
+## Tools
+
+- **Events** edits triggers, actions and timing. Apply your changes, then save the mission.
+- **Model viewer** previews a scene model. **Benchmark** measures how quickly the editor draws the scene.
+- **Texture editor** paints uncompressed 24-bit and 32-bit BMP and TGA files.
+- **Sound editor** trims, normalizes and fades 16-bit PCM WAV audio. Both media editors save copies beside the originals.
+
+For read-only mission inspection and screenshots, see [MCP setup](MCP.md). Normal launches keep MCP off.
+
 ## Build on Linux
 
 Clone [OpenBHD](https://github.com/OpenBHD/OpenBHD) beside this checkout. On Ubuntu 26.04 run
 
 ```sh
-sudo apt install g++ pkg-config libsdl3-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core
-OPENBHD_ENGINE=../OpenBHD sh build.sh
+sudo apt install curl g++ pkg-config libsdl3-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core
+sh tools/fetch_json.sh deps
+OPENBHD_ENGINE=../OpenBHD JSON_INCLUDE=deps sh build.sh
 sh test.sh
 dist/OpenBHD-Editor "/path/to/game" BH01
 ```
@@ -48,12 +59,13 @@ In an MSYS2 UCRT64 shell, install the 64-bit GCC toolchain, curl and tar. Use th
 ```sh
 pacman -S --needed mingw-w64-ucrt-x86_64-gcc curl tar
 sh tools/fetch_sdl_mingw.sh sdk
-OPENBHD_ENGINE=../OpenBHD SDL3_MINGW=sdk/x86_64-w64-mingw32 sh build.sh
+sh tools/fetch_json.sh deps
+OPENBHD_ENGINE=../OpenBHD JSON_INCLUDE=deps SDL3_MINGW=sdk/x86_64-w64-mingw32 sh build.sh
 dist/OpenBHD-Editor.exe "C:/Games/Delta Force Black Hawk Down" BH01
 ```
 
-Omit `OPENBHD_ENGINE` for a standalone object editor without campaign import.
+Omit the JSON download and `JSON_INCLUDE` to build without MCP. Omit `OPENBHD_ENGINE` for a standalone object editor without campaign import.
 
 ## License
 
-[MIT](LICENSE). [Lucide icon licenses](LICENSE-icons.txt). This independent project includes no retail game data and is unaffiliated with the game's owners. Development uses AI assistance including GPT 6.3 Astra and other models.
+[MIT](LICENSE). [Lucide icon licenses](LICENSE-icons.txt). [JSON license](LICENSE-json.txt). This independent project includes no retail game data and is unaffiliated with the game's owners. Development uses AI assistance including GPT 6.3 Astra and other models.

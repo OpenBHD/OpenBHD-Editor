@@ -31,3 +31,6 @@ finishes.bin
 *.wav
 *.bin
 *.tga
+
+/deps/
+/sdk/

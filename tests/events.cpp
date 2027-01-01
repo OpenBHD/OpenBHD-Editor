@@ -81,7 +81,9 @@ int main() {
   input.type = SDL_EVENT_TEXT_INPUT;
   input.text.text = "61";
   panel.event(input);
-  click(870, 610);
+  assert(panel.dirty());
+  assert(panel.commitPending());
+  assert(!panel.dirty());
   assert(d.events() == 3 && d.eventData(2).actions.at(0)[3] == 61);
   d.undo();
   assert(d.events() == 2 && d.bytes().back() == 219);

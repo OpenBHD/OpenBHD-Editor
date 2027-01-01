@@ -133,6 +133,8 @@ bool Editor::savedAs(const string &s) {
   return true;
 }
 bool Editor::save() {
+  if (eventPanel && !events.commitPending())
+    return false;
   if (!loaded())
     return false;
   if (field >= 0)
@@ -197,6 +199,8 @@ void Editor::action(string s) {
     filterCommands();
     return;
   }
+  if (s == "Sound editor" || s == "Texture editor")
+    return requestMedia(s == "Sound editor");
   if (s == "Campaign")
     return requestCampaign();
   if (s.rfind("load:", 0) == 0) {
@@ -386,6 +390,15 @@ void Editor::action(string s) {
   title();
 }
 void Editor::event(const SDL_Event &e) {
+  if (audio || texture) {
+    if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
+      closeMedia();
+    else if (audio)
+      audio->event(e);
+    else
+      texture->event(e);
+    return;
+  }
   if (modeling) {
     if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
       modeling = false;
@@ -403,9 +416,15 @@ void Editor::event(const SDL_Event &e) {
     return;
   }
   if (eventPanel) {
-    if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
+    if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
+      if (events.dirty()) {
+        const int choice =
+            unsaved("Apply changes to this event before closing?");
+        if (!choice || (choice == 2 && !events.commitPending()))
+          return;
+      }
       eventPanel = false;
-    else
+    } else
       events.event(e);
     title();
     return;

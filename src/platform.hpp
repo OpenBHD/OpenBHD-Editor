@@ -18,6 +18,9 @@ struct App {
   virtual void event(const SDL_Event &) = 0;
   virtual bool dirty() const = 0;
   virtual bool save() = 0;
+  virtual void mediaOpened(const std::string &, bool) {}
+  virtual bool closeMedia() { return true; }
+  virtual void shutdown() {}
   virtual void campaignFolder(const std::string &) {}
   virtual void opened(const std::string &path) = 0;
   virtual bool savedAs(const std::string &path) = 0;
@@ -25,6 +28,8 @@ struct App {
 
 int run(App &app, const std::string &title);
 void requestOpen();
+void requestMedia(bool audio);
+int unsaved(const char *);
 void requestCampaign();
 void requestSaveAs();
 void requestQuit();

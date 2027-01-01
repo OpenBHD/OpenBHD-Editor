@@ -1,11 +1,19 @@
 #include "campaign.hpp"
 #include "interface.hpp"
+#include "mcp.hpp"
 #include <iostream>
 #ifdef _WIN32
 #include <SDL3/SDL_main.h>
 #endif
 int main(int argc, char **argv) {
   try {
+    if (argc > 1 && std::string(argv[1]) == "--mcp") {
+      if (argc != 4) {
+        std::cerr << "Usage: OpenBHD-Editor --mcp GAME CODE\n";
+        return 2;
+      }
+      return runMcp(fs::u8path(argv[2]), argv[3]);
+    }
     Editor app;
     if (char *dir = SDL_GetPrefPath("OpenBHD", "Editor")) {
       app.prefs = fs::u8path(dir) / "appearance.txt";

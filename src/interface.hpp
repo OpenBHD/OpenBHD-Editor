@@ -1,7 +1,9 @@
+#include "audio.hpp"
 #include "camera.hpp"
 #include "events.hpp"
 #include "model.hpp"
 #include "profile.hpp"
+#include "texture.hpp"
 #pragma once
 #include "appearance.hpp"
 #include "document.hpp"
@@ -40,6 +42,14 @@ struct Editor : App {
   editor::Document doc;
   View view;
   Script script;
+  std::unique_ptr<AudioPanel> audio;
+  std::unique_ptr<TexturePanel> texture;
+  void mediaOpened(const string &, bool) override;
+  bool closeMedia() override;
+  void shutdown() override {
+    audio.reset();
+    texture.reset();
+  }
   Events events;
   Profile profile;
   CameraTools camera;
@@ -98,8 +108,8 @@ struct Editor : App {
   void focus();
   void reset();
   bool dirty() const override {
-    return view.landDirty() || doc.dirty() || script.dirty() ||
-           (field >= 0 && !entry.empty());
+    return (eventPanel && events.dirty()) || view.landDirty() || doc.dirty() ||
+           script.dirty() || (field >= 0 && !entry.empty());
   }
   bool save() override;
   void opened(const string &) override;

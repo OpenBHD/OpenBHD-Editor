@@ -24,3 +24,7 @@ SDL_VIDEO_DRIVER=dummy "$tmp/profile"
 "$tmp/camera"
 "$cxx" -std=c++17 -Wall -Wextra tests/model.cpp src/model.cpp src/document.cpp src/view.cpp src/fonts.cpp $(pkg-config --libs --cflags sdl3 freetype2 fontconfig) -o "$tmp/model"
 SDL_VIDEO_DRIVER=dummy "$tmp/model"
+for module in audio texture;do
+  "$cxx" -std=c++17 -Wall -Wextra "tests/$module.cpp" "src/$module.cpp" src/fonts.cpp $(pkg-config --libs --cflags sdl3 freetype2 fontconfig) -o "$tmp/$module"
+  SDL_AUDIO_DRIVER=dummy SDL_VIDEO_DRIVER=dummy "$tmp/$module" "$tmp"
+done

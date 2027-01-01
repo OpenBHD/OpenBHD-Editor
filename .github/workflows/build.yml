@@ -66,9 +66,11 @@ jobs:
             sudo apt-get install -y libsdl3-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core
             sh test.sh
           fi
+          sh tools/fetch_json.sh deps
+          export JSON_INCLUDE=deps
           sh build.sh
           mkdir OpenBHD-Editor
-          cp -r dist LICENSE LICENSE-icons.txt README.md OpenBHD-Editor/
+          cp -r dist LICENSE LICENSE-icons.txt LICENSE-json.txt README.md STATUS.md MCP.md OpenBHD-Editor/
           if [[ "$TARGET" == Windows ]]; then cp sdk/LICENSE.txt OpenBHD-Editor/dist/SDL3-LICENSE.txt; fi
           zip -qr "OpenBHD-Editor-$TARGET-x64.zip" OpenBHD-Editor
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

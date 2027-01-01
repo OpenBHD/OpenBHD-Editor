@@ -35,6 +35,14 @@ void Editor::draw(Canvas &canvas) {
   height = c->h;
   p = appearance.visible() ? appearance.preview() : savedPalette;
   hits.clear();
+  if (audio) {
+    audio->draw(canvas, p);
+    return;
+  }
+  if (texture) {
+    texture->draw(canvas, p);
+    return;
+  }
   if (modeling) {
     model.draw(canvas, p);
     return;

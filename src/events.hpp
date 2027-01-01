@@ -23,6 +23,12 @@ class Events {
   }
 
 public:
+  bool dirty() const { return modified || (field >= 0 && !input.empty()); }
+  bool commitPending() {
+    if (dirty())
+      apply();
+    return !dirty();
+  }
   void open(editor::Document &);
   void draw(Canvas &, const Palette &);
   void event(const SDL_Event &);

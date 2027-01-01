@@ -4,7 +4,7 @@
 #include <stdexcept>
 
 namespace {
-enum class Action { None, Open, Campaign, SaveAs, Quit, Drop };
+enum class Action { None, Open, Campaign, SaveAs, Quit, Drop, Audio, Texture };
 SDL_Window *window = nullptr;
 Action pending = Action::None, resume = Action::None;
 std::string drop;
@@ -27,7 +27,13 @@ void dialog(Action a) {
   static const SDL_DialogFileFilter filters[] = {{"Mission", "bms"},
                                                  {"All files", "*"}};
   pending = a;
-  if (a == Action::Campaign)
+  static const SDL_DialogFileFilter wave = {"Wave audio", "wav"},
+                                    image = {"Textures", "bmp;tga"};
+  if (a == Action::Texture || a == Action::Audio)
+    SDL_ShowOpenFileDialog(selected, nullptr, window,
+                           a == Action::Audio ? &wave : &image, 1, nullptr,
+                           false);
+  else if (a == Action::Campaign)
     SDL_ShowOpenFolderDialog(selected, nullptr, window, nullptr, false);
   else if (a == Action::SaveAs)
     SDL_ShowSaveFileDialog(selected, nullptr, window, filters, 2, nullptr);
@@ -55,20 +61,11 @@ void proceed(Action action) {
 void guard(Action action) {
   if (pending != Action::None)
     return;
+  if (!editor->closeMedia())
+    return;
   if (editor->dirty()) {
-    const SDL_MessageBoxButtonData buttons[] = {
-        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
-        {0, 1, "Discard"},
-        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 2, "Save"}};
-    SDL_MessageBoxData info{SDL_MESSAGEBOX_WARNING,
-                            window,
-                            "OpenBHD Editor",
-                            "Save changes to the current mission?",
-                            3,
-                            buttons,
-                            nullptr};
-    int choice = 0;
-    if (!SDL_ShowMessageBox(&info, &choice) || choice < 1)
+    int choice = unsaved("Save changes to the current mission?");
+    if (!choice)
       return;
     if (choice == 2 && !editor->save()) {
       if (pending == Action::SaveAs)
@@ -88,7 +85,9 @@ void dispatch(SDL_Event &e) {
       showError("File dialog unavailable. Check your desktop portal.");
     if (!path)
       return;
-    if (operation == Action::Campaign)
+    if (operation == Action::Audio || operation == Action::Texture)
+      editor->mediaOpened(path.get(), operation == Action::Audio);
+    else if (operation == Action::Campaign)
       editor->campaignFolder(path.get());
     else if (operation == Action::Open)
       editor->opened(path.get());
@@ -126,6 +125,27 @@ void draw(Canvas &c) {
   check(SDL_UpdateWindowSurface(window));
 }
 } // namespace
+int unsaved(const char *message) {
+  const SDL_MessageBoxButtonData buttons[] = {
+      {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+      {0, 1, "Discard"},
+      {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 2, "Save"}};
+  SDL_MessageBoxData info{SDL_MESSAGEBOX_WARNING,
+                          window,
+                          "OpenBHD Editor",
+                          message,
+                          3,
+                          buttons,
+                          nullptr};
+  int choice = 0;
+  if (!SDL_ShowMessageBox(&info, &choice) || choice < 1)
+    return 0;
+  return choice;
+}
+void requestMedia(bool audio) {
+  if (pending == Action::None)
+    dialog(audio ? Action::Audio : Action::Texture);
+}
 void requestCampaign() { guard(Action::Campaign); }
 void requestOpen() { guard(Action::Open); }
 void requestQuit() { guard(Action::Quit); }
@@ -183,6 +203,7 @@ int run(App &app, const std::string &title) {
     showError(ex.what());
     exitCode = 1;
   }
+  app.shutdown();
   if (window)
     SDL_DestroyWindow(window);
   window = nullptr;

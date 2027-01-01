@@ -19,4 +19,7 @@ if [ -n "${OPENBHD_ENGINE:-}" ]; then
     native="$OPENBHD_ENGINE/native"
     set -- -DOPENBHD_ENGINE -I"$native" "$native/runtime.cpp" "$native/world.cpp" "$@"
 fi
+if [ -n "${JSON_INCLUDE:-}" ];then
+    set -- -DOPENBHD_MCP -I"$JSON_INCLUDE" "$@"
+fi
 "$cxx" -std=c++17 -O2 -Wall -Wextra -fstack-protector-strong -D_FORTIFY_SOURCE=2 src/*.cpp "$@" -o "$out/OpenBHD-Editor$ext"

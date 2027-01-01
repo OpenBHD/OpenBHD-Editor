@@ -201,7 +201,7 @@ void Events::draw(Canvas &c, const Palette &p) {
            p.accent);
   c.text(12, c.h - 36,
          status.empty()
-             ? "Esc closes without applying. Use the mouse wheel to browse."
+             ? "Esc closes the event editor. Use the mouse wheel to browse."
              : status,
          p.muted);
   btn(c.w - 214, c.h - 43, 96, "Revert", false, [this] {
