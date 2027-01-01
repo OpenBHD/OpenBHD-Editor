@@ -120,3 +120,5 @@ See [Testing](docs/testing.md) for sanitizer, coverage, fuzz and rendering check
 ## License
 
 [MIT](LICENSE). [Lucide icon licenses](LICENSE-icons.txt). [JSON license](LICENSE-json.txt). This independent project includes no retail game data and is unaffiliated with the game's owners. Development uses AI assistance including GPT 6.3 Astra and other models.
+
+[Open issues](https://github.com/OpenBHD/OpenBHD-Editor/issues) · [How to contribute](CONTRIBUTING.md)
