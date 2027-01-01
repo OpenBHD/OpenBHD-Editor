@@ -70,3 +70,35 @@ jobs:
         with:
           sarif_file: scorecard.sarif
           category: scorecard
+
+  native-checks:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: OpenBHD/OpenBHD
+          ref: be3c7f59da736af61b0e9167802269522b166c97
+          path: engine
+          persist-credentials: false
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang clang-tidy llvm libclang-rt-dev libsdl3-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core
+          sh tools/fetch_json.sh deps
+      - name: Static analysis
+        run: sh tools/lint.sh
+      - name: Fuzz mission data
+        run: sh tests/fuzz.sh
+      - name: Run sanitizers and measure software coverage
+        env:
+          JSON_INCLUDE: deps
+          OPENBHD_ENGINE: engine
+          JOBS: 2
+        run: python3 tools/quality.py
