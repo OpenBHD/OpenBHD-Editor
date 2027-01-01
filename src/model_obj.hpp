@@ -62,5 +62,8 @@ struct Transform {
 };
 Pose sample(const Edit &, int);
 Mesh readObj(const std::filesystem::path &, Edit &);
+#ifdef OPENBHD_MCP
+std::vector<unsigned char> staticGlb(const Mesh &, const Edit &);
+#endif
 void writeObj(const std::filesystem::path &, const Mesh &, const Edit &);
 } // namespace model

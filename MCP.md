@@ -18,6 +18,7 @@ Set `OPENBHD_MCP_TOOLS=mission,navigation,environment,cinematic` in the client p
 - Use `navigation_inspect` to read 16 nodes by default or up to 64 per call. Pass the returned `next` as `start`. See [graph editing](docs/navigation.md).
 - Call `environment_inspect` for available skies. Use `environment_set` with `preset` and `fog` in metres. Zero inherits the preset.
 - Call `cinematic_list` with track `intro`, `outro` or `dialogue`. Use `cinematic_edit` to append a cue or supply an index to change it. For example, send `{"track":"dialogue","delay":1,"subtitle":"Move out","voice":"go.wav"}`. Put the recording in `voices/go.wav` under the session workspace before saving. Each clip can use up to 8 MiB and the mission can reference up to 64 MiB.
+- Use `asset_export` with [part definitions](docs/assets-mcp.md#assemble-a-model) to generate a model. Set `glb` to true for a static OpenBHD replacement.
 - Use the [asset tools](docs/assets-mcp.md) in a private editing session to inspect media, export PBR maps or save a modified model.
 
 ## Review a mission

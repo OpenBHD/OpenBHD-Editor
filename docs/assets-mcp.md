@@ -22,9 +22,55 @@ Call `asset_inspect` with `{"source":"tower.obj","face":0,"frame":10}` to inspec
 
 Call `asset_capture` with `{"source":"tower.obj"}` for a PNG of the model viewer. This tool also previews BMP and TGA textures and displays the waveform of a 16-bit PCM WAV without playing it. It requires SDL 3.4 or newer.
 
+## Assemble a model
+
+Pass a list of parts to `asset_export`. This example builds a flanged pipe with eight bolt heads. Save the JSON in your own project to adjust dimensions and generate another version with a fresh name.
+
+```json
+{
+  "name": "pipe01",
+  "glb": true,
+  "material": [0.3, 0.32, 0.34, 0.44, 0.85],
+  "parts": [
+    {
+      "shape": "lathe",
+      "segments": 32,
+      "size": [0.4, 0.4, 1],
+      "position": [0, 0, 0.5],
+      "profile": [[0.45, 0], [0.6, 0], [0.6, 0.9], [1, 0.9], [1, 1], [0.45, 1], [0.45, 0]],
+      "uv": [0, 0, 0.75, 1]
+    },
+    {
+      "shape": "cylinder",
+      "segments": 6,
+      "size": [0.03, 0.03, 0.012],
+      "position": [0.16, 0, 1.006],
+      "count": 8,
+      "orbit": 45,
+      "uv": [0.75, 0, 1, 1]
+    }
+  ]
+}
+```
+
+- Choose `box`, `plane`, `sphere`, `cylinder`, `cone` or `lathe`. Each starts centered at the origin with one metre dimensions. Z points up. A plane lies in XY.
+- Set XYZ `size` in metres, then XYZ `rotation` in degrees, then XYZ `position` in metres. Dimensions range from 0.001 to 10,000 metres.
+- Use `segments` from 3 to 96 for cylinders, cones and lathes. The default is 24. For a lathe, supply 2 to 64 `profile` pairs of radius and height from 0 to 1. Radius 1 reaches the outer edge. Height 0 is the bottom. Trace the outside upward and the inside downward. Repeat the first pair to close a hollow profile.
+- Set `count` for up to 256 copies. Each successive copy turns by `orbit` degrees around world Z, then advances by the XYZ `step` vector in world metres. Use both for a spiral.
+- Assign a texture rectangle with `uv` as minimum U, minimum V, maximum U and maximum V in the unit square. Faces and copies may share UVs. Check seams and overlaps before baking a unique lightmap.
+- Keep each request within 256 part definitions, 4,096 instances and 100,000 triangles. The editor reads back the OBJ and reports counts and bounds. Check the result with `asset_capture` and `asset_inspect`.
+
+Set `glb` to true for a static model. The result includes paths to `model.obj` and `model.glb` in the new folder. Use OBJ for further edits. For GLB, omit animation keys and keep coordinates within 2,048 metres of the origin on each axis. The [mod manager](guide.md) accepts the GLB file. Rename it to a unique asset name before combining several models in a project.
+
+Try the [water tower recipe](../examples/water-tower.json). Pass its JSON object as the arguments to `asset_export`. Expect 75 instances and 4,068 triangles. Call `asset_capture` with `{"source":"water_tower"}` to check the legs, ladder and railings. Change the name before exporting a variation.
+
+![Water tower built from 15 part definitions in the native model editor](water-tower.webp)
+
+This recipe creates one rigid mesh with one material. Parts remain separate triangle surfaces. Check intersections, collision, levels of detail and the target game format separately. The tool accepts structured data only and runs no scripts.
+
 ## Build and export
 
-Call `asset_export` with a new folder name. Choose either a source or a primitive. Available primitives are cube, plane, cylinder and sphere. This example creates a panel that turns 90 degrees over two seconds.
+Call `asset_export` with a new folder name. Provide exactly one of `source`, `primitive` or `parts`. Available primitives are cube, plane, cylinder and sphere. This example creates a panel that turns 90 degrees over two seconds.
 
 ```json
 {

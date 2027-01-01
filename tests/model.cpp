@@ -154,6 +154,37 @@ static void importedModel() {
   assert(divided.corners.size() == 45 && divided.uv);
   m.create();
   m.draw(c, colors[0]);
+  click(780, 369);
+  m.draw(c, colors[0]);
+  assert(m.assetMesh().corners.size() == 36 + 96 * 3);
+  enter(30, 590, "4");
+  assert(m.assetMesh().corners[0].p.x == .5);
+  key(SDLK_DELETE);
+  assert(m.assetMesh().corners.size() == 36);
+  m.create();
+  m.draw(c, colors[0]);
+  click(364, 305);
+  click(903, 308);
+  m.draw(c, colors[0]);
+  key(SDLK_DELETE);
+  assert(m.assetMesh().corners.size() == 36);
+  key(SDLK_D, SDL_KMOD_CTRL);
+  assert(m.assetMesh().corners.size() == 72);
+  m.draw(c, colors[0]);
+  enter(30, 590, "3");
+  enter(270, 590, "2");
+  assert(m.assetMesh().corners[36].p.x == 4);
+  enter(660, 590, "90");
+  auto &point = m.assetMesh().corners[36];
+  assert(std::abs(point.p.x - 3.5) < 1e-8 && std::abs(point.n.y - 1) < 1e-8 &&
+         point.uv);
+  assert(m.assetMesh().corners[0].p.x == .5);
+  key(SDLK_DELETE);
+  assert(m.assetMesh().corners.size() == 36);
+  key(SDLK_Z, SDL_KMOD_CTRL);
+  assert(m.assetMesh().corners.size() == 72);
+  m.create();
+  m.draw(c, colors[0]);
   click(364, 305);
   click(774, 444);
   m.exportObj(target);
@@ -206,6 +237,17 @@ static void importedModel() {
   m.exportObj(target);
   assert(model::readObj(target, edit).corners.size() == 3);
   fs::remove(ply);
+#ifdef OPENBHD_MCP
+  auto glb = folder / "test.glb";
+  save("v 0 0 0\nv 1 0 0\nv 1 2 3\nvt .25 .75\nvt .5 .25\nvt .25 .5\nf 1/1 2/2 3/3\n");
+  m.importObj(input);
+  m.exportObj(glb);
+  m.importFile(glb);
+  const auto &roundtrip = m.assetMesh().corners;
+  assert(roundtrip.size() == 3 && roundtrip[2].p.y == 2 && roundtrip[2].p.z == 3);
+  assert(roundtrip[0].uv && roundtrip[0].u == .25 && roundtrip[0].v == .75);
+  fs::remove(glb);
+#endif
   auto binary = folder / "vertices.bin", gltf = folder / "triangle.gltf";
   float vertices[] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
   std::ofstream(binary, std::ios::binary)

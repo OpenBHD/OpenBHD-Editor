@@ -66,6 +66,57 @@ with tempfile.TemporaryDirectory() as temp:
             assert tools["asset_inspect"]["annotations"]["readOnlyHint"]
             assert not tools["asset_export"]["annotations"]["readOnlyHint"]
             initial = call("editor_status")
+            parts = [
+                dict(shape="box", size=[2, 1, .5], rotation=[0, 0, 90],
+                     position=[1, 0, .25], count=2, step=[0, 3, 0], uv=[.1, .2, .5, .8]),
+                dict(shape="lathe", segments=12, size=[1, 2, 3],
+                     profile=[[0, 0], [1, 0], [.5, 1], [0, 1]]),
+                dict(shape="cone", segments=6, position=[2, 0, 0], orbit=90, count=4),
+                dict(shape="cylinder", segments=8),
+                dict(shape="plane"), dict(shape="sphere", size=[2, 1, 3])]
+            assembled = call("asset_export", name="assembled", parts=parts, glb=True)
+            blob = (root / assembled["glb"]).read_bytes()
+            magic, version, size, n, kind = struct.unpack_from("<4s4I", blob)
+            assert (magic, version, size, kind) == (b"glTF", 2, len(blob), 0x4e4f534a)
+            glb = json.loads(blob[20:20+n])
+            assert glb["nodes"] == [{"mesh": 0}]
+            assert glb["accessors"][0]["count"] == assembled["triangles"] * 3
+            assert struct.unpack_from("<3f", blob, 28+n) == (1.5, 0, -1)
+            call("asset_export", bad=True, name="animated", primitive="cube", glb=True,
+                 keys=[{"frame": 0}])
+            assert not (root / "animated").exists()
+            assert assembled["parts"] == 6 and assembled["instances"] == 10
+            assert assembled["uv"] and assembled["triangles"] == 24+48+48+32+2+528
+            recipe = Path(__file__).resolve().parents[1] / "examples" / "water-tower.json"
+            tower = call("asset_export", **json.loads(recipe.read_text()))
+            assert (tower["instances"], tower["triangles"]) == (75, 4068)
+            assert (root / tower["glb"]).is_file()
+
+            def corners(i):
+                return call("asset_inspect", source="assembled", face=i)["corners"]
+            assert corners(0)[0]["position"] == [1.5, 1, 0]
+            assert corners(0)[0]["uv"] == [.1, .2]
+            assert corners(12)[0]["position"] == [1.5, 4, 0]
+            assert abs(corners(84)[0]["position"][1] - 2) < 1e-7
+            for i in [0, 24, 36, 72, 124, 154, 308]:
+                a, b, c = corners(i)
+                u, v = [[x-y for x, y in zip(p["position"], a["position"])]
+                        for p in (b, c)]
+                n = a["normal"]
+                assert abs(sum(x*x for x in n) - 1) < 1e-7
+                assert sum(n[j]*(u[j-2]*v[j-1]-u[j-1]*v[j-2]) for j in range(3)) > 0
+            for part in [dict(shape="lathe"), dict(shape="lathe", profile=[[0, 0], [0, 1]]),
+                         dict(shape="sphere", count=256, step=[1, 0, 0]),
+                         dict(shape="box", size=[1, 0, 1]), dict(shape="box", size=[1, 2]),
+                         dict(shape="cone", segments=97), dict(shape="plane", count=2),
+                         dict(shape="box", uv=[1, 1, 0, 0]), dict(shape="unknown"),
+                         dict(shape="box", script="test")]:
+                call("asset_export", bad=True, name="invalid", parts=[part])
+            call("asset_export", bad=True, name="invalid", parts=[])
+            call("asset_export", bad=True, name="invalid", primitive="cube", parts=parts)
+            assert not (root / "invalid").exists()
+            if "asset_capture" in tools:
+                call("asset_capture", source="assembled")
             maps=call("asset_material",source="tile.tga",name="pbr",metalness=100)
             assert len(maps["maps"])==6 and (root/"pbr"/"orm.tga").read_bytes()[18]==255
             for name in ["pbr","../pbr","CON"]:

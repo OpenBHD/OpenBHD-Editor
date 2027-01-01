@@ -63,7 +63,7 @@ Open **Help** for tutorials and keyboard settings. Use **Appearance** to switch 
 - **Cinematics** sets up camera shots, subtitles and voice cues.
 - **Local history** saves optional Git checkpoints and restores copies. See [how to keep versions](docs/guide.md#keep-local-versions).
 - **Events** edits triggers, actions and timing. Apply your changes, then save the mission.
-- [Model editor](docs/model.md) creates meshes, imports OBJ and FBX, previews materials and animates rigid objects.
+- [Model editor](docs/model.md) edits whole parts, imports OBJ and FBX, animates rigid objects and exports static GLB replacements. Try the [water tower recipe](docs/assets-mcp.md#assemble-a-model).
 - [Navigation](docs/navigation.md) edits AIN nodes, fills patrol zones and repairs links.
 - [Graphics and weather](docs/weather.md) previews dawn, daylight, dusk and night. Set visibility in metres.
 - **Dialogue** pairs subtitles and [voice recordings](docs/media.md) with mission events.

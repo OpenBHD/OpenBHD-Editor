@@ -1,3 +1,4 @@
+#include "atomic.hpp"
 #include "icons.hpp"
 #include "interface.hpp"
 #include "model.hpp"
@@ -37,6 +38,10 @@ enum EditButton {
   Tone = 120,
   MaterialPreset = 130,
   ClearMaps = 140,
+  FaceMode,
+  PartMode,
+  DuplicatePart,
+  DeletePart,
   Numeric = 150
 };
 constexpr int side = 232;
@@ -56,6 +61,14 @@ void ModelViewer::importObj(const fs::path &file) {
   *this = std::move(next);
 }
 void ModelViewer::exportObj(const fs::path &file) {
+#ifdef OPENBHD_MCP
+  if (file.extension() == ".glb" || file.extension() == ".GLB") {
+    writeAtomic(file, model::staticGlb(geometry(), edit));
+    saved = edit.revision;
+    status = "Exported static GLB with material values for Mod manager.";
+    return;
+  }
+#endif
   model::writeObj(file, geometry(), edit);
   saved = edit.revision;
   status = "Exported geometry, UVs, normals, material and rigid keys.";
@@ -190,12 +203,22 @@ void ModelViewer::modify(int cmd) {
     extent = geometry().extent;
     faces.clear();
     face = -1;
+    part.clear();
     return;
   }
   if (cmd >= Animation) {
     if (cmd <= Material) {
       tab = cmd - Animation;
       faces.clear();
+      return;
+    }
+    if (cmd == FaceMode || cmd == PartMode) {
+      parts = cmd == PartMode;
+      selectPart();
+      return;
+    }
+    if (cmd == DuplicatePart || cmd == DeletePart) {
+      editPart(cmd == DuplicatePart ? 9 : 10);
       return;
     }
     if (cmd == ClearMaps) {
@@ -271,6 +294,8 @@ void ModelViewer::modify(int cmd) {
 void ModelViewer::authorEvent(const SDL_Event &e) {
   if (e.type == SDL_EVENT_KEY_DOWN) {
     if (e.key.mod & SDL_KMOD_CTRL) {
+      if (tab == 1 && parts && e.key.key == SDLK_D && !e.key.repeat)
+        modify(DuplicatePart);
       if (tab == 0 && e.key.key == SDLK_C)
         modify(CopyKey);
       if (tab == 0 && e.key.key == SDLK_V)
@@ -298,15 +323,16 @@ void ModelViewer::authorEvent(const SDL_Event &e) {
     else if (e.key.key == SDLK_PAGEUP || e.key.key == SDLK_PAGEDOWN)
       browse(e.key.key == SDLK_PAGEUP ? -1 : 1);
     else if (e.key.key == SDLK_DELETE)
-      modify(tab == 1 ? Operation + model::Erase : Remove);
+      modify(tab == 1 ? (parts ? int(DeletePart) : Operation + model::Erase)
+                      : int(Remove));
   }
   auto at = [&](int x) {
     seek(int(std::round((x - 16) * double(edit.end) / std::max(1, width - side - 32))));
   };
   if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
     SDL_Point pt{int(e.button.x), int(e.button.y)};
-    if (pt.x >= 8 && pt.x < width - side - 8 && pt.y >= height - 75 &&
-        pt.y <= height - 35) {
+    if (!(tab == 1 && parts) && pt.x >= 8 && pt.x < width - side - 8 &&
+        pt.y >= height - 75 && pt.y <= height - 35) {
       scrub = true;
       at(pt.x);
       return;
@@ -318,6 +344,9 @@ void ModelViewer::authorEvent(const SDL_Event &e) {
         pt.y < height - 106) {
       size_t id = size_t(pt.y - 76) * (width - side) + pt.x;
       face = id < faces.size() ? faces[id] : -1;
+      if (e.button.clicks == 2)
+        parts = true;
+      selectPart();
       status.clear();
     }
   }
@@ -370,16 +399,31 @@ void ModelViewer::author(Canvas &c, const Palette &p) {
   button(x + 77, 261, 54, "Mesh", Mesh, tab == 1);
   button(x + 134, 261, 77, "Material", Material, tab == 2);
   if (tab == 1) {
-    c.text(x, 301, "Add a part", p.text, true);
+    button(x, 295, 103, "Face", FaceMode, !parts);
+    button(x + 108, 295, 103, "Part", PartMode, parts);
     const char *labels[] = {"Cube",    "Plane",     "Cylinder", "Sphere",
                             "Extrude", "Subdivide", "Delete",   "Reverse"};
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < (parts ? 4 : 8); i++)
       button(x + (i % 2) * 108, (i < 4 ? 326 : 434) + (i % 4 / 2) * 31, 103, labels[i],
              Operation + i);
-    c.text(x, 407, face < 0 ? "Select a triangle" : "Triangle " + to_string(face + 1),
-           p.text, true);
-    c.text(x, 503, "Click a face to select it.", p.muted);
-    c.text(x, 524, "W shows triangle edges.", p.muted);
+    if (parts) {
+      c.text(x, 407,
+             part.empty()
+                 ? "Select a part"
+                 : to_string(std::count(part.begin(), part.end(), uint8_t(1))) +
+                       " triangles selected",
+             p.text, true);
+      button(x, 434, 103, "Duplicate", DuplicatePart);
+      button(x + 108, 434, 103, "Delete part", DeletePart);
+      c.text(x, 475, "Ctrl+D duplicates a part.", p.muted);
+      c.text(x, 499, "Edit dimensions below.", p.muted);
+      c.text(x, 523, "Use Face to extrude.", p.muted);
+    } else {
+      c.text(x, 407, face < 0 ? "Select a triangle" : "Triangle " + to_string(face + 1),
+             p.text, true);
+      c.text(x, 503, "Double-click for a part.", p.muted);
+      c.text(x, 524, "W shows triangle edges.", p.muted);
+    }
   } else if (tab == 2) {
     const char *labels[] = {"Red", "Green", "Blue", "Roughness", "Metalness"};
     const char *preset[] = {"Steel", "Olive paint", "Sandstone", "Rubber"};
@@ -423,6 +467,33 @@ void ModelViewer::author(Canvas &c, const Palette &p) {
            p.muted);
   importedMesh(c, 0, 76, edge, height - 182, p.accent);
   box(0, height - 106, edge, 74, p.base);
+  if (tab == 1 && parts) {
+    if (part.empty())
+      c.text(16, height - 83, "Click a part to edit its position, size and rotation.",
+             p.text);
+    else {
+      int w = std::min(300, (edge - 24) / 3);
+      constexpr const char *head[] = {"Centre (m)", "Size (m)", "Turn (degrees)"};
+      for (int i = 0; i < 3; ++i) {
+        int left = 12 + i * w;
+        c.text(left, height - 101, head[i], p.text, true);
+        int cell = (w - 6) / 3;
+        for (int j = 0; j < 3; ++j) {
+          int k = 3 * i + j;
+          c.text(left + j * cell, height - 81, std::string(1, char('X' + j)), p.muted);
+          input(left + j * cell, height - 63, cell - 3,
+                k < 6 ? value(dimensions[k]) : "0", 14 + k);
+        }
+      }
+    }
+    c.text(
+        12, height - 24,
+        status.empty()
+            ? "Local axes    Click a value and type    Enter to apply    Esc to cancel"
+            : status,
+        p.muted);
+    return;
+  }
   c.text(16, height - 99,
          "Frame " + to_string(frame) +
              (edge >= 690 ? "    " + value(double(frame) / edit.fps) + " s" : ""),
@@ -571,7 +642,7 @@ void ModelViewer::importedMesh(Canvas &out, int x, int y, int w, int h,
         } else if (!flat && texture)
           color = surface::tint(0x0f1822, color,
                                 float(m * a.light + p * b.light + r * q.light));
-        if (tab == 1 && face == int(i / 3))
+        if (tab == 1 && (parts ? (!part.empty() && part[i / 3]) : face == int(i / 3)))
           color = surface::tint(color, accent, .48f);
         if (wire && edge < .018)
           color = accent;

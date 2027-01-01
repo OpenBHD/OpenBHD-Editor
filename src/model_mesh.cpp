@@ -154,7 +154,14 @@ void ModelViewer::create() {
 }
 void ModelViewer::changeMesh(model::Operation op) {
   try {
+    if (parts && op > model::Sphere)
+      return;
     auto next = std::make_shared<model::Mesh>(model::changed(geometry(), face, op));
+    std::vector<uint8_t> added;
+    if (op <= model::Sphere) {
+      added.resize(next->corners.size() / 3);
+      std::fill(added.begin() + geometry().corners.size() / 3, added.end(), 1);
+    }
     remember();
     if (op <= model::Sphere)
       face = int(geometry().corners.size() / 3);
@@ -163,7 +170,14 @@ void ModelViewer::changeMesh(model::Operation op) {
     edit.geometry = next;
     extent = next->extent;
     faces.clear();
+    if (op <= model::Sphere) {
+      parts = true;
+      part.swap(added);
+      measurePart();
+    }
   } catch (const std::runtime_error &e) {
     status = e.what();
   }
 }
+
+#include "model_parts.inl"

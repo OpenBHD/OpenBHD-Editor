@@ -125,6 +125,10 @@ model::Mesh readAsset(const fs::path &file, model::Edit &edit) {
         if (index >= mesh.mNumVertices)
           throw std::runtime_error("Invalid model index");
         auto a = mesh.mVertices[index], b = mesh.mNormals[index];
+        if (ext == ".gltf" || ext == ".glb") {
+          a = {a.x, -a.z, a.y};
+          b = {b.x, -b.z, b.y};
+        }
         bool uv = mesh.HasTextureCoords(0);
         auto t = uv ? mesh.mTextureCoords[0][index] : aiVector3D{};
         double length = std::hypot(double(b.x), double(b.y), double(b.z));

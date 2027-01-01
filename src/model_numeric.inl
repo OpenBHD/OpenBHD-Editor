@@ -28,7 +28,10 @@ bool ModelViewer::numberEvent(const SDL_Event &e) {
     status = "Enter a number between -100000 and 100000.";
     return true;
   }
-  if (field == 7 || field == 8) {
+  if (field >= 14) {
+    if (!editPart(field - 14, n))
+      return true;
+  } else if (field == 7 || field == 8) {
     int max = field == 7 ? 3600 : 60;
     if (n != std::floor(n) || n < 1 || n > max) {
       status = "Enter a whole number from 1 to " + to_string(max) + ".";

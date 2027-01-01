@@ -1,3 +1,4 @@
+#include "model_recipe.inl"
 // Private editing sessions only. Every request gets fresh model or media state.
 template <class Add, class Number>
 void assetTools(Add add, Number number, bool writing) {
@@ -59,12 +60,17 @@ void assetTools(Add add, Number number, bool writing) {
                 {"curve", {{"type", "string"}, {"enum", {"linear", "smooth", "hold"}}}},
                 {"scale", scale}}}};
   add("asset_export",
-      "Choose source or primitive. Write a new OBJ folder. Material is linear "
+      "Choose source, primitive or parts. Parts use XYZ size and position in metres, "
+      "rotation in degrees, count with XYZ step or Z orbit per copy. Lathe profile "
+      "uses unit radius-height pairs. UV is [u0,v0,u1,v1]. Write OBJ. glb=true also writes a static GLB replacement. "
+      "Material is linear "
       "R,G,B,roughness,metalness. "
       "Keys replace the rigid track. Default 200 frames at 20 fps. Specify face with "
       "operation.",
       {{"name", {{"type", "string"}, {"pattern", "^[A-Za-z0-9_-]{1,48}$"}}},
        {"source", source},
+       {"parts", recipe::schema(number)},
+       {"glb", toggle},
        {"primitive",
         {{"type", "string"}, {"enum", {"cube", "plane", "cylinder", "sphere"}}}},
        {"operation",
@@ -206,9 +212,13 @@ Json exportModel(const fs::path &workspace, const Json &args, const model::Mesh 
       {"plane", model::Plane},     {"cylinder", model::Cylinder},
       {"reverse", model::Reverse}, {"erase", model::Erase},
       {"extrude", model::Extrude}, {"subdivide", model::Subdivide}};
+  size_t instances = 0;
   model::Mesh changed;
   auto mesh = &source;
-  if (args.contains("primitive")) {
+  if (args.contains("parts")) {
+    changed = recipe::compose(args.at("parts"), instances);
+    mesh = &changed;
+  } else if (args.contains("primitive")) {
     changed = model::changed({}, -1, operations.at(args.at("primitive")));
     mesh = &changed;
   }
@@ -254,13 +264,24 @@ Json exportModel(const fs::path &workspace, const Json &args, const model::Mesh 
     model::Edit saved;
     auto output = model::readObj(file, saved);
     Json summary = inspect(output, saved, Json::object());
+    if (instances) {
+      summary["parts"] = args.at("parts").size();
+      summary["instances"] = instances;
+    }
+    if (args.value("glb", false)) {
+      auto binary = model::staticGlb(output, saved);
+      summary["glb"] = name + "/model.glb";
+      writeAtomic(dir / "model.glb", binary);
+    }
     summary["source"] = name;
     summary["file"] = name + "/model.obj";
     return summary;
   } catch (...) {
     std::error_code ec;
-    if (wrote)
+    if (wrote) {
       fs::remove(file, ec);
+      fs::remove(dir / "model.glb", ec);
+    }
     fs::remove(dir, ec);
     throw;
   }
@@ -316,8 +337,10 @@ Json assetCall(const fs::path &workspace, const string &name, const Json &args) 
   if (name == "asset_inspect")
     result = assets::inspect(viewer.assetMesh(), viewer.assetEdit(), args);
   else {
-    assets::require(name == "asset_export" &&
-                    args.contains("source") != args.contains("primitive"));
+    assets::require(name == "asset_export" && args.contains("source") +
+                                                      args.contains("primitive") +
+                                                      args.contains("parts") ==
+                                                  1);
     result =
         assets::exportModel(workspace, args, viewer.assetMesh(), viewer.assetEdit());
   }

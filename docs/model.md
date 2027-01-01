@@ -23,7 +23,18 @@ Drag the viewport to orbit. Turn the wheel to zoom. Press **R** to return to the
 
 Use **Y up to Z up** for a model lying on its side. **Recenter** puts the center of the bounding box at the origin. Use **Half** and **Double** to adjust model size.
 
-In **Mesh**, add a cube, plane, cylinder or sphere beside the model along its local X axis. Click a triangle to select it. **Extrude** raises the triangle and fills the sides. **Subdivide** splits it into four faces. **Reverse** changes its winding and normals. **Delete** removes just that triangle and can leave a hole. Use **Ctrl+Z** and **Ctrl+Y** to undo and redo.
+In **Mesh**, add a cube, plane, cylinder or sphere beside the model along its local X axis. Choose **Face** and click a triangle to select it. **Extrude** raises the triangle and fills the sides. **Subdivide** splits it into four faces. **Reverse** changes its winding and normals. **Delete** removes just that triangle and can leave a hole. Use **Ctrl+Z** and **Ctrl+Y** to undo and redo.
+
+## Build with parts
+
+Double-click a triangle or choose **Mesh > Part** and click a surface. The highlight follows triangles that share complete edges, even across UV seams. Parts that share an edge can become a single selection. Check the highlight before deleting. Adding a shape selects the new part.
+
+1. Click an X, Y or Z field below the viewport. Type a number and press Enter. Esc cancels.
+2. **Centre** places the middle of the bounding box in metres. **Size** sets its width, depth or height about that centre. A flat plane needs thickness before you can resize its flat axis.
+3. **Turn** rotates the part by the number of degrees you enter and returns to zero. Dimensions update after rotation. These controls use local axes before whole-model scale, mirroring and animation.
+4. Press **Ctrl+D** to duplicate the selection along X. The copy stays selected. **Delete** removes the highlighted part. The mesh must retain at least one triangle.
+
+For a simple fence, resize the starting cube to 0.1 by 0.1 by 1.2 metres. Duplicate it and set the copy’s X centre to 2. Add a cube for a rail, set its size to 2 by 0.05 by 0.12 metres and place its centre at X 1, Y 0, Z 0.4.
 
 ## Materials
 
@@ -47,6 +58,14 @@ Drag the ruler to scrub. Use Left and Right to step. Press Insert or K to add a 
 Set an end frame from 1 to 3,600 and a rate from 1 to 60 frames per second. The preview samples the clip on the editor's 20 Hz clock. Rates above 20 skip displayed frames during playback. Step through individual frames to inspect them. Position uses metres. Rotation applies around X, Y and then Z in degrees. Scale is uniform.
 
 Press **Ctrl+S** to export an OBJ. Transforms are baked into the geometry. OpenBHD stores numeric material values and rigid animation keys in OBJ comments. Other applications may strip those comments. Keep the original image files separately. Preview maps are temporary. Export leaves campaign assets and archives untouched.
+
+## Use a model in OpenBHD
+
+In builds with the JSON tools enabled, press **Ctrl+S** and save a static model with a **.glb** extension in the mission’s **assets** folder. Choose **Mod manager**, click **Refresh** and assign it to a world object. Check its scale, pivot and orientation in a playtest. Collision stays with the original object.
+
+The GLB contains one mesh, normals, material values and UVs when all corners have them. Preview images stay separate. Use OBJ for animated work. GLB export rejects animation keys. OpenBHD uses Z up in the editor and converts to Y up in glTF files.
+
+You can also [build a model from a list of parts](assets-mcp.md#assemble-a-model). The water tower example uses a lathe for the tank and repeated shapes for the frame, ladder and railings.
 
 ## Build additional importers
 

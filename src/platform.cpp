@@ -46,10 +46,10 @@ void check(bool ok) {
   if (!ok)
     throw std::runtime_error(SDL_GetError());
 }
-void SDLCALL selected(void *, const char *const *paths, int) {
+void SDLCALL selected(void *, const char *const *paths, int filter) {
   SDL_Event e{};
   e.type = resultEvent;
-  e.user.code = paths ? 0 : 1;
+  e.user.code = paths ? (filter == 1 ? 2 : 0) : 1;
   if (paths && paths[0])
     e.user.data1 = SDL_strdup(paths[0]);
   if (!SDL_PushEvent(&e))
@@ -73,9 +73,14 @@ void dialog(Action a) {
     SDL_ShowSaveFileDialog(selected, nullptr, window, &tga, 1, nullptr);
   else if (a == Action::ImportObj)
     SDL_ShowOpenFileDialog(selected, nullptr, window, &models, 1, nullptr, false);
-  else if (a == Action::ExportObj)
+  else if (a == Action::ExportObj) {
+#ifdef OPENBHD_MCP
+    static const SDL_DialogFileFilter exports[] = {obj, {"Static OpenBHD GLB", "glb"}};
+    SDL_ShowSaveFileDialog(selected, nullptr, window, exports, 2, nullptr);
+#else
     SDL_ShowSaveFileDialog(selected, nullptr, window, &obj, 1, nullptr);
-  else if (a == Action::Texture || a == Action::Audio)
+#endif
+  } else if (a == Action::Texture || a == Action::Audio)
     SDL_ShowOpenFileDialog(selected, nullptr, window,
                            a == Action::Audio ? &wave : &image, 1, nullptr, false);
   else if (a == Action::Campaign)
@@ -106,7 +111,7 @@ void guard(Action action) {
   if (pending != Action::None)
     return;
   if (editor->modelDirty()) {
-    int choice = unsaved("Export your model edits to an OBJ file before closing?");
+    int choice = unsaved("Export your model edits before closing?");
     if (!choice)
       return;
     if (choice == 2) {
@@ -197,14 +202,18 @@ void dispatch(SDL_Event &e) {
                                                     SDL_free);
     auto operation = pending, after = resume;
     pending = resume = Action::None;
-    if (e.user.code)
+    if (e.user.code == 1)
       showError("File dialog unavailable. Check your desktop portal.");
     if (!path)
       return;
     if (operation == Action::NewTexture)
       editor->newTexture(path.get());
     else if (operation == Action::ExportObj || operation == Action::ImportObj) {
-      editor->modelFile(path.get(), operation == Action::ExportObj);
+      std::string name(path.get());
+      if (operation == Action::ExportObj && e.user.code == 2 &&
+          !std::filesystem::u8path(name).has_extension())
+        name += ".glb";
+      editor->modelFile(name, operation == Action::ExportObj);
       if (after != Action::None)
         guard(after);
     } else if (operation == Action::Audio || operation == Action::Texture)

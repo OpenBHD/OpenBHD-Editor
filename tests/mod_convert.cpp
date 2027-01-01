@@ -1,4 +1,5 @@
 #include "../src/mod_convert.hpp"
+#include "../src/model_obj.hpp"
 #include <cassert>
 #include <cstring>
 #include <iostream>
@@ -45,6 +46,11 @@ int main() {
     }
     return false;
   };
+  auto cube = model::changed({}, -1, model::Cube);
+  model::Edit edit;
+  edit.mirror = true;
+  auto replacement = compile(model::staticGlb(cube, edit));
+  assert(replacement.size() == 68 + 100 * cube.corners.size() / 3);
   auto output = compile(mesh);
   assert(output.size() == 168 && !std::memcmp(output.data(), "BHDMOD01", 8));
   assert(output[40] == 0 && output[41] == 0 && output[42] == 255 && output[43] == 255);

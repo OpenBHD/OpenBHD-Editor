@@ -140,7 +140,7 @@ void ModelViewer::draw(Canvas &c, const Palette &p) {
   if (!scene) {
     box(738, 41, 120, 28, p.base);
     drawIcon(c, "Save as", 746, 47, p.text);
-    c.text(769, 47, "Export OBJ", p.text);
+    c.text(769, 47, "Export", p.text);
     return author(c, p);
   }
   auto image = [&](int x, int y, int n) {

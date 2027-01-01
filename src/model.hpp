@@ -35,6 +35,11 @@ class ModelViewer {
   std::vector<std::filesystem::path> library;
   size_t index = 0;
   std::vector<int> faces;
+  std::vector<uint8_t> part;
+  std::array<double, 6> dimensions{};
+  void selectPart();
+  void measurePart();
+  bool editPart(int, double = 0);
   void browse(int);
   void changeMesh(model::Operation);
   model::Edit edit;
@@ -61,7 +66,7 @@ class ModelViewer {
   bool hasMaps = false;
   bool copied = false;
   bool running = false;
-  bool scrub = false;
+  bool scrub = false, parts = false;
   void modify(int);
   void authorEvent(const SDL_Event &);
   void remember();
