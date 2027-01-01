@@ -5,6 +5,7 @@
 #include <stdexcept>
 #ifdef OPENBHD_ENGINE
 #include "events.hpp"
+#include <SDL3/SDL.h>
 #endif
 
 static void check(bool ok, const char *reason) {
@@ -90,14 +91,17 @@ static void play(const std::filesystem::path &game) {
   Simulation probe;
   probe.begin(game, "BH01", blank, "",
               {'B', 'H', 'D', 'T', 'E', 'R', 'R', '1', 0, 0, 0, 0}, 2);
-  check(probe.state().events[0].due == .25 && probe.state().events[1].tests == "0",
+  // Delayed startup actions run on the campaign batch clock.
+  constexpr double due = (64. + 16.) / 62.;
+  constexpr int hitTick = 26;
+  check(probe.state().events[0].due == due && probe.state().events[1].tests == "0",
         "Pending event");
   auto &hit = probe.step(30, 0);
-  check(hit.hit && hit.tick == 5 && hit.visible[0] && hit.completed[0] &&
-            hit.events[1].tests == "1" && hit.events[0].lastFire == 5 &&
-            hit.log.size() == 2 && hit.log.front() == std::make_pair(5, 0),
+  check(hit.hit && hit.tick == hitTick && hit.visible[0] && hit.completed[0] &&
+            hit.events[1].tests == "1" && hit.events[0].lastFire == hitTick &&
+            hit.log.size() == 2 && hit.log.front() == std::make_pair(hitTick, 0),
         "Event breakpoint or objectives");
-  check(!probe.step(1, 0).hit && probe.state().tick == 6, "Resume breakpoint");
+  check(!probe.step(1, 0).hit && probe.state().tick == hitTick + 1, "Resume breakpoint");
   check(!bhd::EventRuntime::observer && sim.state().tick == 20,
         "Probe leaked into another session");
   std::vector<uint32_t> firstPerson;
@@ -105,7 +109,7 @@ static void play(const std::filesystem::path &game) {
   probe.render(firstPerson, 640, 360);
   auto bare = probe.capture(640, 360);
   check(firstPerson.size() == bare.size() && firstPerson != bare &&
-            probe.state().tick == 6,
+            probe.state().tick == hitTick + 1,
         "HUD overlay and paused clock");
   Simulation::Input input;
   input.forward = 2;
@@ -116,7 +120,7 @@ static void play(const std::filesystem::path &game) {
   input = {};
   input.pitch = std::numeric_limits<double>::infinity();
   reject([&] { probe.play(input); });
-  check(probe.state().tick == 6, "Invalid input advanced time");
+  check(probe.state().tick == hitTick + 1, "Invalid input advanced time");
   double heading = probe.state().heading, x = probe.state().x, y = probe.state().y;
   input = {};
   input.yaw = 22;
@@ -127,7 +131,7 @@ static void play(const std::filesystem::path &game) {
   input.sight = true;
   input.action = "night";
   probe.play(input);
-  check(probe.state().tick == 7 && probe.state().pitch == 45 && probe.state().night &&
+  check(probe.state().tick == hitTick + 2 && probe.state().pitch == 45 && probe.state().night &&
             probe.state().aim > 0 &&
             std::abs(std::remainder(probe.state().heading - heading - 22, 360.)) < .01,
         "Relative camera and night vision");
@@ -136,22 +140,48 @@ static void play(const std::filesystem::path &game) {
   check(firstPerson != bare, "Sight and night vision frame");
   input = {};
   input.pressed = true;
+  // Never touch speakers during tests. The disk driver is for local PCM checks.
+  const auto driver = SDL_GetHint(SDL_HINT_AUDIO_DRIVER);
+  const bool audio = driver && (std::string(driver) == "dummy" ||
+                                std::string(driver) == "disk");
+  check(!SDL_WasInit(SDL_INIT_AUDIO), "Debugger initialized audio");
+  if (audio)
+    probe.enableAudio();
   int rounds = probe.state().ammo;
   probe.play(input);
   check(probe.state().ammo < rounds, "Weapon input");
+  if (audio) {
+    check(SDL_WasInit(SDL_INIT_AUDIO), "Weapon did not open audio");
+    SDL_Delay(100);
+    probe.pauseAudio(true);
+    SDL_Delay(200);
+    probe.pauseAudio(false);
+    SDL_Delay(150);
+  }
   for (auto action : {"reload", "stand", "crouch", "prone", "jump", "primary", "charge",
                       "detonator", "use", "mount", "board", "view"}) {
     input = {};
     input.action = action;
     probe.play(input);
   }
-  check(probe.state().tick == 20 && probe.state().aim == 0 && probe.state().night,
+  check(probe.state().tick == hitTick + 15 && probe.state().aim == 0 && probe.state().night,
         "One tick per action");
   probe.render(firstPerson, 320, 240);
   check(firstPerson.size() == 320 * 240, "Resized first-person view");
   reject([&] { probe.begin(game, "BH01", blank, "", {}, 1, {1, 2, 3}); });
-  check(probe.state().tick == 20, "Failed model replacement discarded session");
+  check(probe.state().tick == hitTick + 15, "Failed model replacement discarded session");
+  input = {};
+  for (double dt : {0., -.1, .251, std::numeric_limits<double>::quiet_NaN()}) {
+    input.seconds = dt;
+    reject([&] { probe.play(input); });
+  }
+  const double before = probe.state().seconds;
+  input.seconds = 1. / 60.;
+  for (int i = 0; i < 60; ++i)
+    probe.play(input);
+  check(std::abs(probe.state().seconds - before - 1.) < 1e-8, "Live clock depends on FPS");
   probe.stop();
+  check(!SDL_WasInit(SDL_INIT_AUDIO), "Closed preview retained audio");
   check(!probe.active() && sim.step(1).tick == 21, "Independent simulation lifetime");
 }
 #endif
