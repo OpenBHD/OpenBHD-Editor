@@ -1,0 +1,106 @@
+name: Build and test
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '25 4 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: editor-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+jobs:
+  changes:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: check
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != schedule || $(git log -1 --format=%ct) -gt $(date -d yesterday +%s) ]]; then
+            echo "build=yes" >> "$GITHUB_OUTPUT"
+          fi
+  build:
+    needs: changes
+    if: needs.changes.outputs.build == 'yes'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [Linux, Windows]
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: OpenBHD/OpenBHD
+          ref: be3c7f59da736af61b0e9167802269522b166c97
+          path: engine
+          persist-credentials: false
+      - name: Compile and package
+        env:
+          TARGET: ${{ matrix.target }}
+          OPENBHD_ENGINE: engine
+        run: |
+          sudo apt-get update
+          if [[ "$TARGET" == Windows ]]; then
+            sudo apt-get install -y g++-mingw-w64-x86-64-posix
+            sh tools/fetch_sdl_mingw.sh sdk
+            export CXX=x86_64-w64-mingw32-g++-posix SDL3_MINGW=sdk/x86_64-w64-mingw32
+          else
+            sudo apt-get install -y libsdl3-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core
+            sh test.sh
+          fi
+          sh build.sh
+          mkdir OpenBHD-Editor
+          cp -r dist LICENSE LICENSE-icons.txt README.md OpenBHD-Editor/
+          if [[ "$TARGET" == Windows ]]; then cp sdk/LICENSE.txt OpenBHD-Editor/dist/SDL3-LICENSE.txt; fi
+          zip -qr "OpenBHD-Editor-$TARGET-x64.zip" OpenBHD-Editor
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: package-${{ matrix.target }}
+          path: '*.zip'
+          if-no-files-found: error
+          retention-days: 10
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c
+        with:
+          egress-policy: audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: package-*
+          merge-multiple: true
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: '*.zip'
+          create-storage-record: false
+      - if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum *.zip > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes *.zip SHA256SUMS

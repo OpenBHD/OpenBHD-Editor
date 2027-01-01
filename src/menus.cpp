@@ -1,0 +1,98 @@
+#include "interface.hpp"
+static const std::vector<std::vector<string>> items = {
+    {"Open", "Campaign", "Save", "Save as", "Script", "Playtest", "Exit"},
+    {"Find", "Undo", "Redo", "Copy", "Paste", "Duplicate", "Delete"},
+    {"Grid", "Markers", "Wireframe", "Objects", "Info", "Minimap", "Split view",
+     "Vehicles", "Buildings", "Mission markers", "People"},
+    {"Top View", "3D View", "Focus", "Mission map", "Return to camera",
+     "North up", "Save position 1", "Save position 2", "Save position 3",
+     "Recall position 1", "Recall position 2", "Recall position 3"},
+    {"Graphite", "Maritime", "Woodland", "Limestone", "Classic light",
+     "Classic dark", "Customize..."},
+    {"Controls", "Find command"},
+    {"Raise", "Lower", "Water +0.5", "Water -0.5", "Undo terrain",
+     "Redo terrain"},
+    {"Customize...", "Events", "Script", "Model viewer", "Benchmark"}};
+
+void Editor::menus(int left) {
+  int y = 30;
+  rect(left - 1, y - 1, 184, int(items[menu].size()) * 28 + 4, p.line);
+  for (auto &s : items[menu]) {
+    rect(left, y, 182, 28, p.panel);
+    button(left, y, 182, 28, s, s,
+           menu == 4 && theme < 6 && s == items[4][theme], true, true);
+    y += 28;
+  }
+}
+void Editor::filterCommands() {
+  matches.clear();
+  match = 0;
+  for (const auto &section : items)
+    for (auto &name : section) {
+      string folded = name;
+      for (auto &ch : folded)
+        if (ch >= 'A' && ch <= 'Z')
+          ch += 32;
+      if (name != "Find command" && folded.find(term) != string::npos &&
+          std::find(matches.begin(), matches.end(), name) == matches.end())
+        matches.push_back(name);
+    }
+}
+void Editor::drawFind() {
+  int x = width / 2 - 185, y = height / 2 - 193;
+  hits.clear();
+  rect(x, y, 370, 386, p.line);
+  rect(x + 1, y + 1, 368, 384, p.panel);
+  label(x + 14, y + 12, "Find command", p.text, true);
+  rect(x + 12, y + 42, 346, 30, p.field);
+  label(x + 18, y + 49, term + "_", p.accent, false, 330);
+  int start = std::max(0, match - 8);
+  for (int i = start; i < int(matches.size()) && i < start + 9; i++) {
+    auto name = matches[i];
+    int at = y + 81 + (i - start) * 29;
+    button(x + 12, at, 346, 28, name, name, i == match, true, true);
+  }
+  if (matches.empty())
+    label(x + 16, y + 88, "No matches", p.muted);
+  label(x + 14, y + 353, "Enter to run     Esc to cancel", p.muted);
+}
+void Editor::findEvent(const SDL_Event &e) {
+  if (e.type == SDL_EVENT_TEXT_INPUT) {
+    for (char ch : string(e.text.text))
+      if (ch >= 32 && ch <= 126 && term.size() < 36)
+        term += char(SDL_tolower(ch));
+    filterCommands();
+  } else if (e.type == SDL_EVENT_KEY_DOWN) {
+    switch (e.key.key) {
+    case SDLK_ESCAPE:
+      findPanel = false;
+      break;
+    case SDLK_UP:
+      match = std::max(0, match - 1);
+      break;
+    case SDLK_DOWN:
+      if (match + 1 < int(matches.size()))
+        ++match;
+      break;
+    case SDLK_BACKSPACE:
+      if (!term.empty())
+        term.pop_back();
+      filterCommands();
+      break;
+    case SDLK_RETURN:
+      if (!matches.empty() && !e.key.repeat) {
+        findPanel = false;
+        action(matches[match]);
+      }
+      break;
+    }
+  } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+    SDL_Point pt{int(e.button.x), int(e.button.y)};
+    findPanel = false;
+    for (auto &hit : hits)
+      if (SDL_PointInRect(&pt, &hit.box)) {
+        hit.click();
+        return;
+      }
+  }
+}

@@ -1,0 +1,33 @@
+#pragma once
+#include <SDL3/SDL.h>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+struct Canvas {
+  int w = 0, h = 0;
+  std::vector<uint32_t> pixels;
+  void text(int x, int y, const std::string &s, uint32_t rgb,
+            bool bold = false);
+  int width(const std::string &s, bool bold = false);
+};
+
+struct App {
+  virtual ~App() = default;
+  virtual void draw(Canvas &) = 0;
+  virtual void event(const SDL_Event &) = 0;
+  virtual bool dirty() const = 0;
+  virtual bool save() = 0;
+  virtual void campaignFolder(const std::string &) {}
+  virtual void opened(const std::string &path) = 0;
+  virtual bool savedAs(const std::string &path) = 0;
+};
+
+int run(App &app, const std::string &title);
+void requestOpen();
+void requestCampaign();
+void requestSaveAs();
+void requestQuit();
+void setTitle(const std::string &title);
+void showError(const std::string &msg);
+void redraw();

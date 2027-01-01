@@ -1,0 +1,406 @@
+#include "document.hpp"
+#include "atomic.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <fstream>
+namespace editor {
+namespace {
+using Bytes = std::vector<unsigned char>;
+constexpr size_t stride = 176, limit = 64 * 1024 * 1024;
+constexpr int start = 6001, waypoint = 6005;
+void require(bool valid, const char *reason = "Invalid BMS v17 mission") {
+    if (!valid)
+        throw std::runtime_error(reason);
+}
+unsigned word(const Bytes &b, size_t p) { return b[p] | (unsigned(b[p + 1]) << 8); }
+uint32_t get(const Bytes &b, size_t p) { return word(b, p) | (word(b, p + 2) << 16); }
+void put(Bytes &b, size_t p, uint32_t v, unsigned n = 4) {
+    for (unsigned i = 0; i < n; i++)
+        b[p + i] = static_cast<unsigned char>(v >> (i * 8));
+}
+std::string label(const Bytes &b, size_t p, size_t n) {
+    std::string out;
+    for (size_t i = p; i < p + n && b[i]; i++) {
+        if (b[i] >= 128)
+            out += char(0xc0 | (b[i] >> 6));
+        out += char(b[i] < 128 ? b[i] : 0x80 | (b[i] & 63));
+    }
+    return out;
+}
+double position(const Bytes &b, size_t p) { return int32_t(get(b, p)) / 65536.; }
+void move(Bytes &b, size_t p, double value) {
+    double v = std::round(value * 65536.);
+    require(v >= INT32_MIN && v <= INT32_MAX, "Position outside BMS coordinate range");
+    put(b, p, uint32_t(int32_t(v)));
+}
+
+// Marker indices are relative to partition two. Equal waypoint numbers
+// retain their authored order, including the repeated point in BH02.
+void routes(Bytes &b, const std::vector<Object> &rows, size_t offset) {
+    std::array<std::vector<std::pair<int, unsigned>>, 128> groups;
+    unsigned index = 0;
+    for (auto &o : rows)
+        if (o.partition == 2) {
+            if (o.type == waypoint && o.route) {
+                require(o.route < 128, "Invalid route");
+                groups[o.route].emplace_back(o.waypoint, index);
+            }
+            ++index;
+        }
+    for (auto &g : groups) {
+        auto old = get(b, offset + 4);
+        require(old <= 32 && g.size() <= 32, "A route may have at most 32 waypoints");
+        std::sort(g.begin(), g.end());
+        put(b, offset + 4, uint32_t(g.size()));
+        for (size_t i = 0; i < old || i < g.size(); i++)
+            put(b, offset + 8 + 4 * i, i < g.size() ? g[i].second : 0);
+        offset += 136;
+    }
+}
+
+} // namespace
+
+Document::Snapshot Document::decode(Bytes b) {
+    static_assert(sizeof(size_t) >= 8, "The mission editor needs a 64-bit target");
+    require(b.size() >= 616 && b.size() <= limit && get(b, 0) == 0x11534d42);
+    const size_t first = 616 + word(b, 578) + word(b, 582);
+    size_t total = 0;
+    for (int i = 0; i < 4; i++)
+        total += get(b, 164 + i * 4);
+    size_t table = first + stride * total + 20096 + 32 * word(b, 576);
+    require(table + 12 <= b.size());
+    size_t count = get(b, table), tests = get(b, table + 4), actions = get(b, table + 8);
+    size_t tail = table + 12 + 24 * count + 32 * (tests + actions);
+    require(count == get(b, 180) && tail + 4 <= b.size() &&
+            tail + 4 + size_t(36) * get(b, tail) == b.size());
+    size_t t = 0, a = 0;
+    for (size_t i = 0, p = table + 12; i < count; i++, p += 24) {
+        require(get(b, p + 4) == t && get(b, p + 8) == a);
+        t += b[p + 21];
+        a += b[p + 22];
+    }
+    require(t == tests && a == actions);
+    std::vector<Object> rows;
+    rows.reserve(total);
+    size_t p = first;
+    for (int part = 0; part < 4; part++) {
+        for (unsigned i = 0; i < get(b, 164 + part * 4); i++, p += stride)
+            rows.push_back({int(word(b, p)), int(word(b, p + 8)), part, int16_t(word(b, p + 52)),
+                            b[p + 67], b[p + 72], b[p + 73], b[p + 74], position(b, p + 16),
+                            position(b, p + 20), position(b, p + 24), label(b, p + 109, 8)});
+    }
+    return {std::move(b), std::move(rows), first};
+}
+void Document::load(const std::filesystem::path &path) {
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    auto n = input.tellg();
+    require(n >= 616 && n <= std::streamoff(limit), "Cannot open BMS mission or file size invalid");
+    Bytes b(static_cast<size_t>(n));
+    input.seekg(0);
+    require(bool(input.read(reinterpret_cast<char *>(b.data()), std::streamsize(n))),
+            "Cannot read mission");
+    loadBytes(std::move(b));
+}
+void Document::loadBytes(Bytes bytes) {
+    auto next = decode(std::move(bytes));
+    saved = next.bytes;
+    state = std::move(next);
+    past.clear();
+    future.clear();
+    clipboard.clear();
+}
+void Document::save(const std::filesystem::path &path) {
+    require(!bytes().empty(), "Open a mission first");
+    Bytes copy = bytes();
+    auto ext = path.extension().string();
+    require(ext.size() == 4 && ext[0] == '.' && (ext[1] == 'b' || ext[1] == 'B') &&
+                (ext[2] == 'm' || ext[2] == 'M') && (ext[3] == 's' || ext[3] == 'S'),
+            "Use a .bms filename");
+    writeAtomic(path, copy);
+    saved.swap(copy);
+}
+std::string Document::title() const { return bytes().empty() ? std::string() : label(bytes(), 4, 32); }
+int Document::events() const { return bytes().empty() ? 0 : int(get(bytes(), 180)); }
+void Document::push(std::vector<Bytes> &stack, Bytes &data) {
+    stack.push_back(std::move(data));
+    size_t used = 0;
+    for (auto &b : stack)
+        used += b.size();
+    while (used > limit || stack.size() > 100) {
+        used -= stack.front().size();
+        stack.erase(stack.begin());
+    }
+}
+void Document::commit(Bytes b, bool markers) {
+    if (b == bytes())
+        return;
+    auto next = decode(std::move(b));
+    if (markers)
+        routes(next.bytes, next.objects, next.first + stride * next.objects.size());
+    push(past, state.bytes);
+    future.clear();
+    state = std::move(next);
+}
+void Document::undo() {
+    if (!canUndo())
+        return;
+    auto next = decode(past.back());
+    push(future, state.bytes);
+    past.pop_back();
+    state = std::move(next);
+}
+void Document::redo() {
+    if (!canRedo())
+        return;
+    auto next = decode(future.back());
+    push(past, state.bytes);
+    future.pop_back();
+    state = std::move(next);
+}
+void Document::edit(size_t i, double x, double y, double z, double heading) {
+    require(i < objects().size(), "Select an object");
+    auto p = state.first + i * stride;
+    Bytes b = bytes();
+    move(b, p + 16, x);
+    move(b, p + 20, y);
+    move(b, p + 24, z);
+    heading = std::round(heading);
+    require(heading >= INT16_MIN && heading <= INT16_MAX, "Invalid heading");
+    put(b, p + 52, uint16_t(int16_t(heading)), 2);
+    commit(std::move(b));
+}
+void Document::validate(const Selection &indices) const {
+    require(!indices.empty() && indices.size() <= 256, "Select 1 to 256 objects");
+    auto ordered = indices;
+    std::sort(ordered.begin(), ordered.end());
+    require(ordered.back() < objects().size(), "Object no longer exists");
+    require(std::adjacent_find(ordered.begin(), ordered.end()) == ordered.end(),
+            "Duplicate object selection");
+}
+void Document::transform(const Selection &indices, double dx, double dy, double dz, double degrees) {
+    validate(indices);
+    require(std::isfinite(degrees), "Invalid rotation");
+    double cx = 0, cy = 0;
+    for (auto i : indices) {
+        cx += objects()[i].x;
+        cy += objects()[i].y;
+    }
+    cx /= indices.size();
+    cy /= indices.size();
+    // BMS heading increases clockwise. Keep explicit translation free of rotational drift.
+    const double turn = std::fmod(std::round(degrees), 360.);
+    const double angle = turn * (3.14159265358979323846 / 180.);
+    const double c = std::cos(angle), s = std::sin(angle);
+    Bytes b = bytes();
+    for (auto i : indices) {
+        auto &o = objects()[i];
+        size_t p = state.first + i * stride;
+        double x = o.x, y = o.y;
+        if (turn) {
+            x = cx + (o.x - cx) * c + (o.y - cy) * s;
+            y = cy - (o.x - cx) * s + (o.y - cy) * c;
+            int heading = (o.heading + int(turn)) % 360;
+            put(b, p + 52, unsigned(heading < 0 ? heading + 360 : heading), 2);
+        }
+        move(b, p + 16, x + dx);
+        move(b, p + 20, y + dy);
+        move(b, p + 24, o.z + dz);
+    }
+    commit(std::move(b));
+}
+Document::Group Document::collect(const Selection &indices) const {
+    validate(indices);
+    Group group;
+    group.reserve(indices.size());
+    for (size_t i : indices) {
+        auto part = objects()[i].partition;
+        require(indices.size() == 1 || part != 2, "Copy markers one at a time");
+        auto it = bytes().begin() + state.first + i * stride;
+        group.push_back({part, Bytes(it, it + stride)});
+    }
+    return group;
+}
+void Document::copy(size_t i) { copy(Selection{i}); }
+void Document::copy(const Selection &indices) { clipboard = collect(indices); }
+size_t Document::paste(double x, double y, double z) { return pasteGroup(x, y, z).front(); }
+Selection Document::pasteGroup(double x, double y, double z) {
+    require(canPaste(), "Copy an object first");
+    return insert(clipboard, x, y, z);
+}
+size_t Document::duplicate(size_t i) { return duplicate(Selection{i}).front(); }
+Selection Document::duplicate(const Selection &indices,double dx,double dy,double dz) { return insert(collect(indices), dx,dy,dz); }
+Selection Document::insert(const Group &group, double dx, double dy, double dz) {
+    require(bytes().size() + stride * group.size() <= limit, "Mission too large");
+    std::array<bool, 10000> used{};
+    int starts = 0, next = 0;
+    for (auto &o : objects()) {
+        if (o.id < int(used.size()))
+            used[o.id] = true;
+        if (o.type == start)
+            ++starts;
+        if (o.type == waypoint && o.route == group.front().row[73])
+            next = std::max(next, o.waypoint + 1);
+    }
+    unsigned id = 9999;
+    Selection result(group.size());
+    // Build a single replacement buffer. Keep the original record order and append
+    // new rows at each partition boundary. All route data follows the object block.
+    Bytes b;
+    b.reserve(bytes().size() + group.size() * stride);
+    auto source = bytes().begin();
+    auto end = source + state.first;
+    b.insert(b.end(), source, end);
+    bool markers = false;
+    for (int part = 0; part < 4; part++) {
+        auto n = 164 + 4 * part;
+        auto count = get(bytes(), n);
+        source = end;
+        end = source + count * stride;
+        b.insert(b.end(), source, end);
+        for (size_t i = 0; i < group.size(); i++) {
+            if (group[i].partition != part)
+                continue;
+            auto row = group[i].row;
+            if (word(row, 0) == start)
+                require(starts++ < (bytes()[139] == 1 ? 4 : 1), "Player start limit reached");
+            if (word(row, 0) == waypoint) {
+                require(next <= 255, "Waypoint number unavailable");
+                row[74] = static_cast<unsigned char>(next++);
+            }
+            while (id && used[id])
+                --id;
+            require(id != 0, "No free serial number");
+            put(row, 8, id--, 2);
+            move(row, 16, position(row, 16) + dx);
+            move(row, 20, position(row, 20) + dy);
+            move(row, 24, position(row, 24) + dz);
+            result[i] = (b.size() - state.first) / stride;
+            b.insert(b.end(), row.begin(), row.end());
+            markers |= part == 2;
+            ++count;
+        }
+        put(b, n, count);
+    }
+    b.insert(b.end(), end, bytes().end());
+    commit(std::move(b), markers);
+    return result;
+}
+void Document::erase(size_t i) { erase(Selection{i}); }
+void Document::erase(const Selection &indices) {
+    validate(indices);
+    auto ordered = indices;
+    std::sort(ordered.begin(), ordered.end());
+    size_t starts =
+        std::count_if(objects().begin(), objects().end(), [](auto &o) { return o.type == start; });
+    Bytes b;
+    b.reserve(bytes().size() - indices.size() * stride);
+    auto it = bytes().begin() + state.first;
+    b.insert(b.end(), bytes().begin(), it);
+    bool markers = false;
+    for (auto i : ordered) {
+        auto &o = objects()[i];
+        if (o.type == start)
+            require(--starts > 0, "Cannot delete last player start");
+        markers |= o.partition == 2;
+        auto p = bytes().begin() + state.first + i * stride;
+        b.insert(b.end(), it, p);
+        it = p + stride;
+        auto n = 164 + o.partition * 4;
+        put(b, n, get(b, n) - 1);
+    }
+    b.insert(b.end(), it, bytes().end());
+    commit(std::move(b), markers);
+}
+} // namespace editor
+
+namespace editor {
+namespace {
+size_t eventBase(const Bytes &b, size_t first, size_t objects) {
+    return first + stride * objects + 20096 + 32 * word(b, 576);
+}
+}
+EventData Document::eventData(int index) const {
+    require(index >= 0 && index < events(), "Invalid event index");
+    const auto &b = bytes();
+    auto table = eventBase(b, state.first, objects().size());
+    auto p = table + 12 + 24 * size_t(index);
+    auto base = table + 12 + 24 * size_t(events());
+    EventData result;
+    result.flags = get(b, p);
+    result.interval = get(b, p + 12);
+    result.delay = get(b, p + 16);
+    auto read = [&](std::vector<Record> &rows, size_t first, size_t n) {
+        rows.resize(n);
+        size_t offset = base + 32 * first;
+        for (auto &row : rows)
+            for (auto &v : row) {
+                v = int32_t(get(b, offset));
+                offset += 4;
+            }
+    };
+    read(result.triggers, get(b, p + 4), b[p + 21]);
+    read(result.actions, get(b, table + 4) + get(b, p + 8), b[p + 22]);
+    return result;
+}
+
+// Rewrite only the selected rule and its two slices. Preserve unknown header
+// bytes, opaque opcodes and trailer data. Event IDs always keep their order.
+void Document::replaceEventData(int index, const EventData &event) {
+    require(index >= 0 && index <= events() && !bytes().empty(), "Invalid event index");
+    // Some stock rules use a zero repeat interval or startup triggers.
+    // Preserve their exact schedule when only the action payload changes.
+    bool unchanged = false;
+    if (index < events()) {
+        const auto original = eventData(index);
+        unchanged = original.flags == event.flags && original.interval == event.interval &&
+                    original.delay == event.delay && original.triggers == event.triggers;
+        if (unchanged && original.actions == event.actions)
+            return;
+    }
+    require(unchanged || event.flags != 1 || event.interval, "Repeating events need an interval");
+    require(unchanged || event.flags != 2 || (!event.interval && event.triggers.empty()),
+            "Startup requires zero interval and no triggers");
+    require(event.triggers.size() <= 255 && event.actions.size() <= 255,
+            "Limit each list to 255 records");
+    auto table = eventBase(bytes(), state.first, objects().size());
+    auto p = table + 12 + 24 * size_t(index);
+    int count = events();
+    auto b = bytes();
+    if (index == count) {
+        require(!event.actions.empty(), "New events need an action");
+        ++count;
+        b.insert(b.begin() + p, 24, 0);
+        put(b, 180, count);
+        put(b, table, count);
+        put(b, p + 4, get(b, table + 4));
+        put(b, p + 8, get(b, table + 8));
+    }
+    put(b, p, event.flags);
+    put(b, p + 12, event.interval);
+    put(b, p + 16, event.delay);
+    auto replace = [&](const std::vector<Record> &rows, int col, int length, size_t base) {
+        int old = b[p + length], n = int(rows.size());
+        size_t at = table + 12 + 24 * size_t(count) + 32 * (base + get(b, p + col));
+        if (n > old)
+            b.insert(b.begin() + at, 32 * (n - old), 0);
+        else if (n < old)
+            b.erase(b.begin() + at, b.begin() + at + 32 * (old - n));
+        for (auto &record : rows)
+            for (auto v : record) {
+                put(b, at, uint32_t(v));
+                at += 4;
+            }
+        b[p + length] = static_cast<unsigned char>(n);
+        put(b, table + col, get(b, table + col) - old + n);
+        for (int i = index + 1; i < count; ++i) {
+            auto q = table + 12 + 24 * size_t(i) + col;
+            put(b, q, get(b, q) - old + n);
+        }
+    };
+    replace(event.actions, 8, 22, get(b, table + 4));
+    replace(event.triggers, 4, 21, 0);
+    commit(std::move(b));
+}
+} // namespace editor

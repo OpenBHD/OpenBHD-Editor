@@ -1,0 +1,130 @@
+#include "camera.hpp"
+#include "events.hpp"
+#include "model.hpp"
+#include "profile.hpp"
+#pragma once
+#include "appearance.hpp"
+#include "document.hpp"
+#include "platform.hpp"
+#include "script.hpp"
+#include "view.hpp"
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <functional>
+#include <string>
+#include <vector>
+namespace fs = std::filesystem;
+using std::string;
+using std::to_string;
+struct Palette {
+  uint32_t base, panel, field, text, muted, accent, line, active;
+};
+constexpr Palette colors[] = {{0x191c20, 0x25282d, 0x1b1e22, 0xf2f4f6, 0xb6bbc1,
+                               0xffb649, 0x41454a, 0x493c29},
+                              {0x141f2a, 0x203040, 0x15202b, 0xf2f4f6, 0xbac6d6,
+                               0x6dccfd, 0x425369, 0x294861},
+                              {0x1b211c, 0x272e27, 0x1b211c, 0xf2f4f6, 0xc1cbbf,
+                               0xb8d482, 0x475044, 0x39472e},
+                              {0xffffff, 0xebece9, 0xffffff, 0x161b21, 0x464d53,
+                               0x006a66, 0xc7cdcb, 0xcce5df},
+                              {0xdddddd, 0xc6c6c6, 0xffffff, 0x000000, 0x252525,
+                               0x000080, 0x888888, 0xb0bdd9},
+                              {0x292d31, 0x373b40, 0x202326, 0xf1f1ef, 0xb6ccff,
+                               0x9bcaff, 0x646b72, 0x21548c}};
+struct Hit {
+  SDL_Rect box;
+  std::function<void()> click;
+};
+struct Editor : App {
+  editor::Document doc;
+  View view;
+  Script script;
+  Events events;
+  Profile profile;
+  CameraTools camera;
+  ModelViewer model;
+  bool modeling = false;
+  bool eventPanel = false, findPanel = false;
+  string term;
+  int match = 0;
+  std::vector<string> matches;
+  void filterCommands();
+  void drawFind();
+  void findEvent(const SDL_Event &);
+  void menus(int left);
+  Appearance appearance;
+  Palette savedPalette = colors[0];
+  string base;
+  void playtest();
+  std::vector<size_t> group;
+  bool boxing = false, searching = false, library = false;
+  string query;
+  int placing = -1;
+  void objectList(int y, int bottom);
+  void pickGroup();
+  void select(int index, bool extend);
+  double radius = 4;
+  int brushMode = 0;
+  bool scripting = false, choosing = false;
+  fs::path game, pendingGame;
+  void campaignFolder(const string &s) override {
+    pendingGame = fs::u8path(s);
+    choosing = true;
+    menu = -1;
+  }
+  void campaigns();
+  fs::path path, prefs;
+  string source, notice, entry;
+  int sel = -1, mode = 0, menu = -1, theme = 0, field = -1, scroll = 0, mx = 0,
+      my = 0, width = 0, height = 0;
+  bool hasScene = false, list = false, snap = false, drag = false,
+       rotate = false, pan = false;
+  double startX = 0, startY = 0, ox = 0, oy = 0, oz = 0, heading = 0;
+  int downX = 0, downY = 0;
+  static constexpr int side = 246, bar = 72;
+  std::vector<Hit> hits;
+  Palette p = colors[0];
+  Canvas *c = nullptr;
+  bool loaded() const { return !doc.bytes().empty(); }
+  bool selected() const {
+    return sel >= 0 && size_t(sel) < doc.objects().size();
+  }
+  const editor::Object &object() const { return doc.objects().at(sel); }
+  void draw(Canvas &) override;
+  void event(const SDL_Event &) override;
+  void action(string);
+  void title();
+  void focus();
+  void reset();
+  bool dirty() const override {
+    return view.landDirty() || doc.dirty() || script.dirty() ||
+           (field >= 0 && !entry.empty());
+  }
+  bool save() override;
+  void opened(const string &) override;
+  bool savedAs(const string &) override;
+  void applyField();
+  void rect(int x, int y, int w, int h, uint32_t color) {
+    const int a = std::clamp(x, 0, c->w), b = std::clamp(x + w, 0, c->w);
+    if (a >= b)
+      return;
+    for (int j = std::max(y, 0); j < std::min(c->h, y + h); ++j)
+      std::fill_n(c->pixels.begin() + size_t(j) * c->w + a, b - a, color);
+  }
+  void label(int x, int y, string s, uint32_t color, bool bold = false,
+             int limit = 0) {
+    if (limit && c->width(s, bold) > limit) {
+      while (!s.empty() && c->width(s + "...", bold) > limit) {
+        size_t i = s.size() - 1;
+        while (i && (s[i] & 0xc0) == 0x80)
+          --i;
+        s.resize(i);
+      }
+      s += "...";
+    }
+    c->text(x, y, s, color, bold);
+  }
+  void button(int x, int y, int w, int h, string s, string cmd,
+              bool active = false, bool enabled = true, bool flat = false);
+};

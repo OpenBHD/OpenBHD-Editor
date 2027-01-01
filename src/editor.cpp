@@ -1,0 +1,672 @@
+#include "atomic.hpp"
+#include "campaign.hpp"
+#include "interface.hpp"
+void Editor::focus() {
+  if (selected()) {
+    auto &o = object();
+    view.focus(o.x, o.y, o.z);
+  }
+}
+void Editor::title() {
+  setTitle((dirty() ? "* " : "") + source + "   |   OpenBHD Mission Editor");
+}
+void Editor::reset() {
+  profile = Profile{};
+  events = Events{};
+  eventPanel = findPanel = false;
+  camera = CameraTools{};
+  model = ModelViewer{};
+  modeling = false;
+  group.clear();
+  query.clear();
+  placing = -1;
+  boxing = library = searching = false;
+  brushMode = 0;
+  script = Script{};
+  scripting = choosing = false;
+  entry.clear();
+  sel = doc.objects().empty() ? -1 : 0;
+  for (size_t i = 0; i < doc.objects().size(); ++i)
+    if (doc.objects()[i].type == 6001) {
+      sel = int(i);
+      break;
+    }
+  menu = field = -1;
+  scroll = mode = 0;
+  drag = rotate = pan = list = false;
+  notice.clear();
+  focus();
+}
+void Editor::opened(const string &s) {
+  auto file = fs::u8path(s);
+  editor::Document next;
+  next.load(file);
+  View scene;
+  auto cache = file;
+  cache.replace_extension(".scene");
+  bool found = fs::is_regular_file(cache);
+  if (found)
+    scene.load(cache);
+  string code;
+  if (!game.empty()) {
+    auto meta = file;
+    meta += ".base";
+    char data[5] = {};
+    if (fs::is_regular_file(meta) && fs::file_size(meta) == 4 &&
+        std::ifstream(meta, std::ios::binary).read(data, 4)) {
+      editor::Document original;
+      code.assign(data, 4);
+      found = importCampaign(game, code, original, scene);
+    }
+  }
+  scene.loadLand(file);
+  doc = std::move(next);
+  view = std::move(scene);
+  path = file;
+  source = path.filename().u8string();
+  base = code;
+  hasScene = found;
+  reset();
+  title();
+  if (!found)
+    notice = "Object view   |   No terrain cache for this mission";
+}
+bool Editor::savedAs(const string &s) {
+  auto file = fs::u8path(s);
+  if (!file.has_extension())
+    file += ".bms";
+  if (file != path && fs::exists(fs::path(file).replace_extension(".land")))
+    throw std::runtime_error(
+        "A terrain file already exists. Choose another name.");
+  if (script.dirty() && file != path)
+    throw std::runtime_error(
+        "Save script changes before changing the mission filename");
+  if (script.dirty())
+    script.save();
+  if (!base.empty() && path != file) {
+    auto wac = file;
+    wac.replace_extension(".wac");
+    auto meta = file;
+    meta += ".base";
+    if (fs::exists(meta) || fs::exists(wac))
+      throw std::runtime_error(
+          "A script or base record already exists. Use a new mission name.");
+    string content;
+    if (path.empty())
+      content = campaignScript(game, base);
+    else {
+      auto from = path;
+      from.replace_extension(".wac");
+      if (fs::exists(from)) {
+        if (!fs::is_regular_file(from) || fs::file_size(from) > 1024 * 1024)
+          throw std::runtime_error("Unsupported script");
+        std::ifstream input(from, std::ios::binary);
+        content.resize(fs::file_size(from));
+        if (!input.read(content.data(), content.size()))
+          throw std::runtime_error("Cannot read mission script");
+      }
+    }
+    writeAtomic(meta, base);
+    bool created = false;
+    try {
+      if (!content.empty()) {
+        writeAtomic(wac, content);
+        created = true;
+      }
+      doc.save(file);
+    } catch (...) {
+      std::error_code error;
+      if (created)
+        fs::remove(wac, error);
+      fs::remove(meta, error);
+      throw;
+    }
+  } else
+    doc.save(file);
+  script = Script{};
+  scripting = false;
+  path = file;
+  source = file.filename().u8string();
+  view.saveLand(file);
+  notice = "Saved " + source;
+  title();
+  return true;
+}
+bool Editor::save() {
+  if (!loaded())
+    return false;
+  if (field >= 0)
+    applyField();
+  if (script.dirty())
+    script.save();
+  if (!doc.dirty() && !view.landDirty() && !path.empty())
+    return true;
+  if (path.empty()) {
+    requestSaveAs();
+    return false;
+  }
+  return savedAs(path.u8string());
+}
+void Editor::applyField() {
+  if (field < 0)
+    return;
+  if (!entry.empty() && selected()) {
+    size_t n = 0;
+    double v = std::stod(entry, &n);
+    if (n != entry.size() || !std::isfinite(v))
+      throw std::runtime_error("Enter a number");
+    auto o = object();
+    doc.edit(sel, field == 0 ? v : o.x, field == 1 ? v : o.y,
+             field == 2 ? v : o.z, field == 3 ? v : o.heading);
+  }
+  field = -1;
+  entry.clear();
+  title();
+}
+void Editor::action(string s) {
+  notice.clear();
+  if (s.compare(0, 4, "menu") == 0) {
+    int i = s.back() - '0';
+    menu = menu == i ? -1 : i;
+    return;
+  }
+  menu = -1;
+  int i = 0;
+  for (string name : {"Graphite", "Maritime", "Woodland", "Limestone",
+                      "Classic light", "Classic dark"}) {
+    if (s == name) {
+      theme = i;
+      savedPalette = colors[theme];
+      if (!prefs.empty()) {
+        std::ofstream f(prefs);
+        if (!(f << theme))
+          notice = "Theme changed for this session only";
+      }
+      return;
+    }
+    ++i;
+  }
+  if (s == "Customize...") {
+    appearance.open(theme, savedPalette, prefs);
+    return;
+  }
+  if (s == "Find command") {
+    term.clear();
+    match = 0;
+    findPanel = true;
+    filterCommands();
+    return;
+  }
+  if (s == "Campaign")
+    return requestCampaign();
+  if (s.rfind("load:", 0) == 0) {
+    editor::Document next;
+    View world;
+    auto code = s.substr(5);
+    if (importCampaign(pendingGame, code, next, world)) {
+      doc = std::move(next);
+      view = std::move(world);
+      hasScene = true;
+      game = pendingGame;
+      source = base = code;
+      path.clear();
+      reset();
+      title();
+    }
+    return;
+  }
+  if (s == "Open")
+    return requestOpen();
+  if (s == "Exit")
+    return requestQuit();
+  if (s == "Controls") {
+    notice = "Ctrl+O Open    Ctrl+S Save    Ctrl+D Duplicate    Ctrl+Z Undo    "
+             "F Focus    G Grid    Del Delete";
+    return;
+  }
+  if (!loaded())
+    return;
+  if (s == "Events") {
+    events.open(doc);
+    eventPanel = true;
+    return;
+  }
+  camera.action(s, view);
+  if (s == "Model viewer" && selected()) {
+    model.open(view, doc, sel);
+    modeling = true;
+    return;
+  }
+  if (s == "Benchmark") {
+    profile.open(view, doc, sel);
+    return;
+  }
+  if (s == "Playtest")
+    return playtest();
+  if (s == "Save") {
+    save();
+    return;
+  }
+  if (s == "Save as")
+    return requestSaveAs();
+  if (s == "Script") {
+    if (path.empty()) {
+      notice = "Save a BMS copy first, then open the script.";
+      return;
+    }
+    if (!script.dirty()) {
+      auto wac = path;
+      wac.replace_extension(".wac");
+      script.open(wac);
+    }
+    scripting = true;
+    script.theme = theme;
+    return;
+  }
+  if (s == "Split view")
+    view.split = !view.split;
+  if (s == "Minimap")
+    view.minimap = !view.minimap;
+  int layer = 0;
+  for (string name : {"Vehicles", "Buildings", "Mission markers", "People"}) {
+    if (name == s)
+      view.show[layer] = !view.show[layer];
+    ++layer;
+  }
+  if (s == "Grid")
+    view.grid = !view.grid;
+  if (s == "Snap")
+    snap = !snap;
+  if (s == "Wireframe")
+    view.wire = !view.wire;
+  if (s == "Markers")
+    view.markers = !view.markers;
+  if (s == "Top View" || s == "3D View")
+    view.top = s == "Top View";
+  searching = false;
+  if (s == "Find" || s == "Library" || s == "Objects") {
+    library = s == "Library";
+    query.clear();
+    scroll = 0;
+    list = true;
+    searching = s == "Find";
+    placing = -1;
+    if (s != "Objects")
+      return;
+  }
+  if (s == "Raise" || s == "Lower") {
+    if (!hasScene)
+      return;
+    brushMode = s == "Raise" ? 1 : -1;
+    notice = "Click terrain to sculpt. Use brackets to resize the brush. Esc "
+             "finishes.";
+    return;
+  }
+  if (s == "Undo terrain") {
+    view.undoLand();
+    title();
+    return;
+  }
+  if (s == "Redo terrain") {
+    view.redoLand();
+    title();
+    return;
+  }
+  if (s == "Water +0.5" || s == "Water -0.5") {
+    if (hasScene)
+      view.setWater(view.water + (s == "Water +0.5" ? .5 : -.5));
+    title();
+    return;
+  }
+  if (s == "Objects") {
+    list = true;
+    scroll = std::max(0, sel - 4);
+  }
+  if (s == "Info")
+    list = false;
+  if (s == "Select" || s == "Move" || s == "Rotate" || s == "Height") {
+    brushMode = 0;
+    placing = -1;
+  }
+  if (s == "Select")
+    mode = 0;
+  if (s == "Move")
+    mode = 1;
+  if (s == "Rotate")
+    mode = 2;
+  if (s == "Height")
+    mode = 3;
+  if (s.compare(0, 3, "row") == 0) {
+    int row = std::stoi(s.substr(3));
+    if (library) {
+      placing = row;
+      notice = "Click terrain to place a copy. Esc cancels.";
+      return;
+    }
+    select(row, (SDL_GetModState() & SDL_KMOD_CTRL) != 0);
+    focus();
+  }
+  if (s == "Undo" || s == "Redo" || s == "Delete")
+    placing = -1;
+  if (s == "Undo" || s == "Redo")
+    group.clear();
+  if (s == "Undo" && doc.canUndo())
+    doc.undo();
+  if (s == "Redo" && doc.canRedo())
+    doc.redo();
+  if (s == "Paste" && doc.canPaste()) {
+    group = doc.pasteGroup();
+    sel = int(group.front());
+    focus();
+  }
+  if (selected()) {
+    auto rows = group.empty() ? std::vector<size_t>{size_t(sel)} : group;
+    if (s == "Focus")
+      focus();
+    if (s == "Copy") {
+      doc.copy(rows);
+      notice = "Copied selection";
+    }
+    if (s == "Duplicate") {
+      group = doc.duplicate(rows);
+      sel = int(group.front());
+      focus();
+    }
+    if (s == "Delete") {
+      doc.erase(rows);
+      group.clear();
+      notice = "Deleted object. Check script references. Ctrl+Z restores it.";
+    }
+    if (s == "Ground" && hasScene) {
+      auto o = object();
+      doc.edit(sel, o.x, o.y, view.ground(o.x, o.y), o.heading);
+    }
+  }
+  sel = std::min(sel, int(doc.objects().size()) - 1);
+  title();
+}
+void Editor::event(const SDL_Event &e) {
+  if (modeling) {
+    if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
+      modeling = false;
+      model = ModelViewer{};
+    } else
+      model.event(e);
+    return;
+  }
+  if (findPanel) {
+    findEvent(e);
+    return;
+  }
+  if (profile.running()) {
+    profile.event(e);
+    return;
+  }
+  if (eventPanel) {
+    if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
+      eventPanel = false;
+    else
+      events.event(e);
+    title();
+    return;
+  }
+  if (appearance.visible()) {
+    if (appearance.event(e, theme, savedPalette) && !appearance.visible() &&
+        !prefs.empty())
+      std::ofstream(prefs) << theme;
+    return;
+  }
+  if (scripting) {
+    if (e.type == SDL_EVENT_KEY_DOWN &&
+        (e.key.key == SDLK_ESCAPE ||
+         ((e.key.mod & SDL_KMOD_CTRL) && e.key.key == SDLK_E)))
+      scripting = false;
+    else
+      script.event(e);
+    title();
+    return;
+  }
+  if (choosing) {
+    if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
+      choosing = false;
+    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+      SDL_Point pt{int(e.button.x), int(e.button.y)};
+      for (auto &hit : hits)
+        if (SDL_PointInRect(&pt, &hit.box)) {
+          hit.click();
+          return;
+        }
+    }
+    return;
+  }
+  if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+    drag = rotate = pan = false;
+    return;
+  }
+  if (searching && e.type == SDL_EVENT_TEXT_INPUT) {
+    if (query.size() < 48)
+      query += e.text.text;
+    scroll = 0;
+    return;
+  }
+  if (e.type == SDL_EVENT_TEXT_INPUT && field >= 0) {
+    for (char ch : string(e.text.text))
+      if (entry.size() < 12 && string("0123456789.-").find(ch) != string::npos)
+        entry += ch;
+  }
+  if (e.type == SDL_EVENT_KEY_DOWN) {
+    auto key = e.key.key;
+    if (searching) {
+      if (key == SDLK_BACKSPACE && !query.empty()) {
+        do {
+          query.pop_back();
+        } while (!query.empty() &&
+                 (static_cast<unsigned char>(query.back()) & 192) == 128);
+      }
+      if (key == SDLK_ESCAPE || key == SDLK_RETURN)
+        searching = false;
+      scroll = 0;
+      return;
+    }
+    if (key == SDLK_ESCAPE) {
+      placing = -1;
+      boxing = false;
+      brushMode = 0;
+      notice.clear();
+      group.clear();
+      menu = field = -1;
+      drag = rotate = pan = false;
+      return;
+    }
+    if (field >= 0) {
+      if (key == SDLK_RETURN || key == SDLK_KP_ENTER)
+        applyField();
+      if (key == SDLK_BACKSPACE && !entry.empty())
+        entry.pop_back();
+      return;
+    }
+    if (brushMode && (key == SDLK_LEFTBRACKET || key == SDLK_RIGHTBRACKET)) {
+      radius =
+          std::clamp(radius + (key == SDLK_LEFTBRACKET ? -1. : 1.), 1., 32.);
+      notice = "Brush radius " + to_string(int(radius)) + " m";
+      return;
+    }
+    if (camera.key(e.key, view))
+      return;
+    if (key == SDLK_F5 && !e.key.repeat)
+      return playtest();
+    if (e.key.repeat)
+      return;
+    if (e.key.mod & SDL_KMOD_CTRL) {
+      switch (key) {
+      case SDLK_K:
+        return action("Find command");
+      case SDLK_F:
+        return action("Find");
+      case SDLK_E:
+        return action("Script");
+      case SDLK_O:
+        return action("Open");
+      case SDLK_S:
+        return action(e.key.mod & SDL_KMOD_SHIFT ? "Save as" : "Save");
+      case SDLK_C:
+        return action("Copy");
+      case SDLK_V:
+        return action("Paste");
+      case SDLK_D:
+        return action("Duplicate");
+      case SDLK_Z:
+        return action("Undo");
+      case SDLK_Y:
+        return action("Redo");
+      case SDLK_Q:
+        return requestQuit();
+      }
+    } else if (key == SDLK_F)
+      focus();
+    else if (key == SDLK_G)
+      action("Grid");
+    else if (key == SDLK_DELETE)
+      action("Delete");
+  }
+  if (e.type == SDL_EVENT_MOUSE_WHEEL) {
+    if (list && e.wheel.mouse_x < side)
+      scroll = std::clamp(scroll - int(e.wheel.y * 4), 0,
+                          std::max(0, int(doc.objects().size()) - 1));
+    else
+      view.distance =
+          std::clamp(view.distance * std::pow(0.85, e.wheel.y), 3., 500.);
+  }
+  if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+    applyField();
+    searching = false;
+    mx = downX = int(e.button.x);
+    my = downY = int(e.button.y);
+    SDL_Point pt{mx, my};
+    if (e.button.button == SDL_BUTTON_LEFT) {
+      for (auto it = hits.rbegin(); it != hits.rend(); ++it)
+        if (SDL_PointInRect(&pt, &it->box)) {
+          it->click();
+          return;
+        }
+    }
+    if (menu >= 0) {
+      menu = -1;
+      return;
+    }
+    if (!loaded() || mx < side || my < bar || my >= height - 27)
+      return;
+    if (e.button.button == SDL_BUTTON_RIGHT)
+      rotate = true;
+    else if (e.button.button == SDL_BUTTON_MIDDLE)
+      pan = true;
+    else if (e.button.button == SDL_BUTTON_LEFT) {
+      if (view.inMap(mx, my)) {
+        auto a = view.point(mx, my);
+        view.focus(a.first, a.second, view.ground(a.first, a.second));
+        return;
+      }
+      auto point = view.point(mx, my);
+      if (brushMode) {
+        view.brush(point.first, point.second, radius, brushMode * .5);
+        title();
+        return;
+      }
+      if (placing >= 0 && size_t(placing) < doc.objects().size()) {
+        auto o = doc.objects()[placing];
+        double x = point.first, y = point.second;
+        if (snap) {
+          x = std::round(x);
+          y = std::round(y);
+        }
+        group = doc.duplicate(std::vector<size_t>{size_t(placing)}, x - o.x,
+                              y - o.y, view.ground(x, y) - o.z);
+        sel = int(group.front());
+        placing = -1;
+        list = false;
+        title();
+        return;
+      }
+      if (SDL_GetModState() & SDL_KMOD_SHIFT) {
+        boxing = true;
+        return;
+      }
+      int hit = view.pick(mx, my);
+      if (hit >= 0 && size_t(hit) < doc.objects().size()) {
+        if (SDL_GetModState() & SDL_KMOD_CTRL) {
+          select(hit, true);
+          return;
+        }
+        if (!mode ||
+            std::find(group.begin(), group.end(), size_t(hit)) == group.end())
+          select(hit, false);
+        else
+          sel = hit;
+        list = false;
+        if (e.button.clicks > 1)
+          focus();
+        else if (mode) {
+          auto o = object();
+          ox = o.x;
+          oy = o.y;
+          oz = o.z;
+          heading = o.heading;
+          auto q = view.point(mx, my);
+          startX = q.first;
+          startY = q.second;
+          drag = true;
+        }
+      }
+    }
+  }
+  if (e.type == SDL_EVENT_MOUSE_MOTION) {
+    mx = int(e.motion.x);
+    my = int(e.motion.y);
+    if (rotate) {
+      view.yaw += e.motion.xrel * .35;
+      view.pitch = std::clamp(view.pitch + e.motion.yrel * .3, 4., 85.);
+    }
+    if (pan) {
+      auto a = view.point(downX, downY), b = view.point(mx, my);
+      view.x += a.first - b.first;
+      view.y += a.second - b.second;
+      downX = mx;
+      downY = my;
+    }
+  }
+  if (e.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+    rotate = pan = false;
+    if (boxing) {
+      boxing = false;
+      pickGroup();
+      return;
+    }
+    if (!drag)
+      return;
+    drag = false;
+    mx = int(e.button.x);
+    my = int(e.button.y);
+    if (mx < side || my < bar || mx >= width || my >= height - 27 ||
+        !selected())
+      return;
+    auto q = view.point(mx, my);
+    if (mode == 1) {
+      ox += q.first - startX;
+      oy += q.second - startY;
+      if (snap) {
+        ox = std::round(ox);
+        oy = std::round(oy);
+      }
+    }
+    if (mode == 2)
+      heading += mx - downX;
+    if (mode == 3)
+      oz += (downY - my) * .1;
+    if (group.size() > 1) {
+      auto o = object();
+      doc.transform(group, ox - o.x, oy - o.y, oz - o.z, heading - o.heading);
+    } else
+      doc.edit(sel, ox, oy, oz, heading);
+    title();
+  }
+}

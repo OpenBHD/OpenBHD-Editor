@@ -1,0 +1,63 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <iosfwd>
+#include <memory>
+#include <tuple>
+#include <utility>
+#include <vector>
+namespace editor {
+class Document;
+}
+struct Canvas;
+struct SceneData;
+struct Land;
+
+class View {
+    friend class ModelViewer;
+    std::shared_ptr<SceneData> data;
+    std::shared_ptr<Land> land;
+    double defaultWater = 0;
+    bool updated(bool);
+    double soil(int, int) const;
+    int left = 0, upper = 0, w = 0, h = 0;
+    std::vector<int> ids;
+    std::vector<float> depth;
+    using Geometry = std::tuple<double, double, double, int, int, int>;
+    std::vector<Geometry> geometry;
+    std::array<double, 16> camera{};
+    bool cached = false;
+    std::shared_ptr<View> other;
+    int mapX = 0, mapY = 0, mapSize = 0;
+    double mapScale = 1;
+    void overview(Canvas &, const editor::Document &, int);
+    void render(Canvas &, int, int, int, int, const editor::Document &, int);
+
+  public:
+    double x = 0, y = 0, z = 0, yaw = 30, pitch = 24, distance = 40, water = 0;
+    bool top = false, wire = false, grid = false, markers = true;
+    bool minimap = false, split = false;
+    bool show[4] = {true, true, true, true};
+    bool inMap(int px, int py) const {
+        return minimap && px >= mapX && px < mapX + mapSize && py >= mapY && py < mapY + mapSize;
+    }
+    void loadLand(const std::filesystem::path &);
+    void saveLand(const std::filesystem::path &);
+    bool landDirty() const;
+    bool brush(double east, double north, double radius, double delta);
+    bool setWater(double meters);
+    bool undoLand();
+    bool redoLand();
+    void loadStream(std::istream &);
+    void load(const std::filesystem::path &path);
+    void focus(double east, double north, double height) {
+        x = east;
+        y = north;
+        z = height;
+    }
+    int pick(int px, int py) const;
+    double ground(double east, double north) const;
+    std::pair<double, double> point(int px, int py) const;
+    void draw(Canvas &, int, int, int, int, const editor::Document &, int selected);
+};
