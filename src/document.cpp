@@ -137,6 +137,8 @@ Document::Snapshot Document::decode(Bytes b) {
 }
 void Document::load(const std::filesystem::path &path) {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
+    if (!input)
+        throw std::runtime_error("Mission missing or unreadable. Check the filename and permissions.");
     auto n = input.tellg();
     require(n >= 616 && n <= std::streamoff(limit), "Cannot open BMS mission or file size invalid");
     Bytes b(static_cast<size_t>(n));
@@ -153,15 +155,15 @@ void Document::loadBytes(Bytes bytes) {
     future.clear();
     clipboard.clear();
 }
-void Document::save(const std::filesystem::path &path) {
+void Document::save(const std::filesystem::path &path, SaveBatch *batch) {
     require(!bytes().empty(), "Open a mission first");
     Bytes copy = bytes();
     auto ext = path.extension().string();
     require(ext.size() == 4 && ext[0] == '.' && (ext[1] == 'b' || ext[1] == 'B') &&
                 (ext[2] == 'm' || ext[2] == 'M') && (ext[3] == 's' || ext[3] == 'S'),
             "Use a .bms filename");
-    writeAtomic(path, copy);
-    saved.swap(copy);
+    writeAtomic(path, copy, batch);
+    onSaved(batch, [this, data = std::move(copy)]() mutable { saved.swap(data); });
 }
 const std::vector<std::string> &Document::environments() {
     static const std::vector<std::string> names{

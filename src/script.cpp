@@ -60,11 +60,11 @@ void Script::loadText(string text) {
   top = left = 0;
   index();
 }
-void Script::save() {
+void Script::save(SaveBatch *batch) {
   if (path.empty())
     throw std::runtime_error("No WAC open");
-  writeAtomic(path, current.text);
-  saved = current.text;
+  writeAtomic(path, current.text, batch);
+  onSaved(batch, [this, text = current.text]() mutable { saved.swap(text); });
 }
 void Script::index() {
   starts.assign(1, 0);

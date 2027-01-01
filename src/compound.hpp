@@ -1,4 +1,5 @@
 #pragma once
+class SaveBatch;
 
 #include "document.hpp"
 #include <map>
@@ -30,7 +31,7 @@ public:
   static Selection transform(Document &, const Selection &, Placement offset,
                              double angle, double scale, bool duplicate);
   void load(const std::filesystem::path &mission);
-  void save(const std::filesystem::path &mission);
+  void save(const std::filesystem::path &mission, SaveBatch *batch = nullptr);
   bool dirty() const { return modified; }
 };
 } // namespace editor

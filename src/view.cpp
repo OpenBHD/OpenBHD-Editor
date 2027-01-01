@@ -855,14 +855,14 @@ void View::loadLand(const std::filesystem::path &bms) {
 std::vector<unsigned char> View::landBytes() const {
     return land ? land->bytes() : Land::Bytes{};
 }
-void View::saveLand(const std::filesystem::path &bms) {
+void View::saveLand(const std::filesystem::path &bms, SaveBatch *batch) {
     if (!land)
         land = std::make_shared<Land>();
     auto file = bms;
     file.replace_extension(".land");
     if (file == bms)
         throw std::runtime_error("Choose a .bms mission filename");
-    land->write(file);
+    land->write(file, batch);
 }
 bool View::landDirty() const { return land && land->saved != land->revision; }
 bool View::brush(double east, double north, double radius, double delta) {

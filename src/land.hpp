@@ -221,7 +221,7 @@ struct Land {
         }
         return b;
     }
-    void write(const std::filesystem::path &file) {
+    void write(const std::filesystem::path &file, SaveBatch *batch = nullptr) {
         if (source != file && std::filesystem::exists(std::filesystem::symlink_status(file)))
             throw std::runtime_error("A terrain file already exists. Choose another mission name.");
         if (source == file && saved == revision)
@@ -229,8 +229,10 @@ struct Land {
         if (source.empty() && revision == 0)
             return;
         const auto b=bytes();
-        writeAtomic(file, b);
-        source = file;
-        saved = revision;
+        writeAtomic(file, b, batch);
+        onSaved(batch, [this, file = file]() mutable {
+            source.swap(file);
+            saved = revision;
+        });
     }
 };

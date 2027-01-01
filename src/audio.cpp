@@ -1,6 +1,7 @@
 #include "audio.hpp"
 #include "atomic.hpp"
 #include "interface.hpp"
+#include "media.hpp"
 #include <charconv>
 #include <cstdio>
 #include <cstring>
@@ -60,12 +61,9 @@ string decimal(double value, int precision) {
 } // namespace
 
 void AudioPanel::open(fs::path file) {
-  checkAudio(fs::is_regular_file(fs::symlink_status(file)), "Select a WAV file");
-  auto bytes = fs::file_size(file);
-  checkAudio(bytes >= 44 && bytes <= 8 * 1024 * 1024, "Choose a WAV up to 8 MiB");
-  string raw(size_t(bytes), 0);
-  std::ifstream input(file, std::ios::binary);
-  checkAudio(bool(input.read(raw.data(), raw.size())));
+  string raw;
+  media::read(file, raw, "WAV", 44, 8);
+  auto bytes = raw.size();
   auto get = [&](size_t pos, unsigned n = 4) {
     uint32_t result = 0;
     for (unsigned i = 0; i < n; ++i)
@@ -73,15 +71,17 @@ void AudioPanel::open(fs::path file) {
     return result;
   };
   checkAudio(raw.compare(0, 4, "RIFF") == 0 && raw.compare(8, 4, "WAVE") == 0 &&
-             get(4) == bytes - 8);
+             get(4) == bytes - 8,
+             "Invalid WAV RIFF header or file length. Re-export the original audio.");
   int count = 0, hz = 0;
   auto data = std::make_shared<Samples>();
   for (size_t at = 12; at < bytes;) {
-    checkAudio(bytes - at >= 8);
+    checkAudio(bytes - at >= 8, "Incomplete WAV chunk header.");
     auto tag = raw.substr(at, 4);
     size_t n = get(at + 4);
     at += 8;
-    checkAudio(n + (n % 2) <= bytes - at);
+    checkAudio(n <= bytes - at && n % 2 <= bytes - at - n,
+               "A WAV chunk extends past the end of the file.");
     if (tag == "fmt ") {
       checkAudio(n >= 16 && !count && get(at, 2) == 1 && get(at + 14, 2) == 16,
                  "Use 16-bit PCM WAV");
@@ -92,7 +92,8 @@ void AudioPanel::open(fs::path file) {
                      get(at + 8) == unsigned(count * 2 * hz),
                  "Use mono or stereo PCM between 8 and 48 kHz");
     } else if (tag == "data") {
-      checkAudio(count && n && n % (count * 2) == 0 && data->empty());
+      checkAudio(count && data->empty(), "Expected one WAV data chunk after fmt.");
+      checkAudio(n && n % (count * 2) == 0, "Incomplete or missing WAV frames.");
       data->resize(n / 2);
       for (size_t i = 0; i < data->size(); ++i)
         (*data)[i] = int16_t(get(at + i * 2, 2));
@@ -107,6 +108,7 @@ void AudioPanel::open(fs::path file) {
   saved = data;
   clip = {data, 0, data->size() / count, count, hz};
   field = 0;
+  selecting = false;
   input.clear();
   loop = false;
   gain = -3;

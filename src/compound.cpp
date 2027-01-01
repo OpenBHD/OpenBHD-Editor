@@ -258,7 +258,7 @@ void Compounds::load(const fs::path &mission) {
   }
   *this = std::move(next);
 }
-void Compounds::save(const fs::path &mission) {
+void Compounds::save(const fs::path &mission, SaveBatch *batch) {
   auto path = sidecar(mission);
   if (path == source && !modified)
     return;
@@ -276,10 +276,12 @@ void Compounds::save(const fs::path &mission) {
         output += ',';
       output += "\"" + entry.first + "\":\"" + encode(b) + "\"";
     }
-    writeAtomic(path, output + "}\n");
-    source = path;
+    writeAtomic(path, output + "}\n", batch);
   } else
-    source.clear();
-  modified = false;
+    path.clear();
+  onSaved(batch, [this, path]() mutable {
+    source.swap(path);
+    modified = false;
+  });
 }
 } // namespace editor

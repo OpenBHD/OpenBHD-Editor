@@ -1,4 +1,5 @@
 #pragma once
+class SaveBatch;
 #include "platform.hpp"
 #include <filesystem>
 
@@ -29,5 +30,5 @@ public:
   void draw(Canvas &);
   void event(const SDL_Event &);
   bool dirty() const { return current.text != saved; }
-  void save();
+  void save(SaveBatch *batch = nullptr);
 };

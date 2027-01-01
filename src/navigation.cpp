@@ -345,7 +345,7 @@ void Navigation::load(const Path &mission, const Path &game, const std::string &
   n.saved = n.state.encode();
   *this = std::move(n);
 }
-void Navigation::save(const Path &mission) {
+void Navigation::save(const Path &mission, SaveBatch *batch) {
   check(!mission.empty(), "Save the mission before navigation");
   auto file = Path(mission).replace_extension(".ain");
   if (!changed && (file == source || (source.empty() && state.nodes.empty())))
@@ -357,8 +357,10 @@ void Navigation::save(const Path &mission) {
     check(!std::filesystem::exists(std::filesystem::symlink_status(file)),
           "Choose a new mission name to avoid replacing navigation");
   auto b = state.encode();
-  writeAtomic(file, b);
-  saved = std::move(b);
-  changed = false;
-  source = file;
+  writeAtomic(file, b, batch);
+  onSaved(batch, [this, data = std::move(b), file]() mutable {
+    saved = std::move(data);
+    changed = false;
+    source.swap(file);
+  });
 }

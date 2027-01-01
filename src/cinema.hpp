@@ -1,4 +1,5 @@
 #pragma once
+class SaveBatch;
 #include "platform.hpp"
 #include "view.hpp"
 #include <array>
@@ -25,7 +26,7 @@ public:
   }
   const Tracks &tracks() const { return film; }
   void load(const std::filesystem::path &, int events);
-  void save(const std::filesystem::path &, int events);
+  void save(const std::filesystem::path &, int events, SaveBatch *batch = nullptr);
   void open(View &, int events, const std::filesystem::path &);
   void event(const SDL_Event &, View &);
   void draw(Canvas &, const Palette &, View &, const editor::Document &);

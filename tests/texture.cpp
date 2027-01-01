@@ -142,6 +142,39 @@ int main(int argc, char **argv) {
     assert(!t.dirty());
     key(SDLK_Y);
     assert(t.dirty());
+    // Failed imports must preserve the current stroke and undo history.
+    const auto candidate = dir / ("broken" + ext);
+    auto reject = [&](const fs::path &file, string reason) {
+      try {
+        t.open(file);
+        assert(false);
+      } catch (const std::runtime_error &error) {
+        assert(string(error.what()).find(reason) != string::npos);
+      }
+      assert(t.dirty());
+    };
+    auto invalid = b;
+    if (bmp)
+      invalid[2] = 54; // declared size excludes all pixels
+    else
+      invalid[17] |= 7; // 15 alpha bits in a four-byte pixel
+    writeFile(candidate, invalid);
+    reject(candidate, bmp ? "BMP" : "alpha");
+    invalid = b;
+    invalid.resize(base + stride * 7 - 1);
+    writeFile(candidate, invalid);
+    reject(candidate, "truncated");
+    writeFile(candidate, {1, 2, 3});
+    reject(candidate, "header");
+    fs::resize_file(candidate, 80 * 1024 * 1024 + 1);
+    reject(candidate, "80 MiB");
+    fs::remove(candidate);
+    reject(candidate, "missing");
+    reject(dir, "regular");
+    key(SDLK_Z);
+    assert(!t.dirty());
+    key(SDLK_Y);
+    assert(t.dirty());
     writeFile(dir / ("test-edit1" + ext), {73});
     t.save();
     assert(!t.dirty());

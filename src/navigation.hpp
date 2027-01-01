@@ -1,4 +1,5 @@
 #pragma once
+class SaveBatch;
 #include "platform.hpp"
 #include "view.hpp"
 #include <array>
@@ -42,7 +43,7 @@ public:
   bool undo();
   bool redo();
   void load(const Path &mission, const Path &game = {}, const std::string &code = {});
-  void save(const Path &mission);
+  void save(const Path &mission, SaveBatch *batch = nullptr);
   bool dirty() const { return changed; }
   bool commitPending(const editor::Document &);
   bool visible() const { return shown; }

@@ -224,7 +224,7 @@ void Cinema::load(const fs::path &mission, int count) {
   next.events = count;
   *this = std::move(next);
 }
-void Cinema::save(const fs::path &mission, int count) {
+void Cinema::save(const fs::path &mission, int count, SaveBatch *batch) {
   finish();
   check(!mission.empty(), "Save the mission first");
   auto file = fs::path(mission).replace_extension(".cine");
@@ -235,11 +235,14 @@ void Cinema::save(const fs::path &mission, int count) {
   if (!source.empty() || modified) {
     auto data = encode(film, count);
     validateVoices(film, file.parent_path());
-    writeAtomic(file, data);
-    source = file;
-  }
-  project = mission;
-  modified = false;
+    writeAtomic(file, data, batch);
+  } else
+    file.clear();
+  onSaved(batch, [this, file, target = mission]() mutable {
+    source.swap(file);
+    project.swap(target);
+    modified = false;
+  });
 }
 Cinema::Shot Cinema::capture(const View &view) {
   Shot s;

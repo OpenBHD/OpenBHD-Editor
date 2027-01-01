@@ -4,6 +4,12 @@ cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cxx=${CXX:-g++}
+set --
+if [ "$(uname -s)" = Linux ]; then
+  set -- -DINJECT_STORAGE_FAILURES -Wl,--wrap=write -Wl,--wrap=fsync
+fi
+"$cxx" -std=c++17 -Wall -Wextra "$@" tests/storage.cpp -o "$tmp/storage"
+"$tmp/storage"
 "$cxx" -std=c++17 -Wall -Wextra tests/document.cpp src/document.cpp -o "$tmp/document"
 "$tmp/document"
 "$cxx" -std=c++17 -Wall -Wextra tests/platform.cpp src/platform.cpp src/desktop.cpp src/fonts.cpp $(pkg-config --libs --cflags sdl3 freetype2 fontconfig) -o "$tmp/window"

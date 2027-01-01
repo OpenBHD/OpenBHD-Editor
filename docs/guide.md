@@ -11,6 +11,14 @@ Start the editor without a filename to see the welcome window. Choose **Navigate
 
 If terrain is missing after moving a project, open that campaign from your installation once, then reopen the copy. A loose BMS without a base record or scene cache opens in object view.
 
+## Recover from a file error
+
+If a mission save fails, keep the editor open. Check the filename in the message. Free disk space, reconnect the drive or close any other program using the file, then retry. Use **Save As** with a new name in a writable folder if needed. Keep a backup of the whole mission folder.
+
+The editor writes temporary files beside the mission before replacing the originals. If a replacement fails, it tries to restore the previous set. If the editor reports an interrupted save, copy the folder including any numbered **.bak** files before retrying. A power loss can interrupt recovery. A separate mod project has its own save.
+
+A damaged **.bms.base** record can prevent a mission from opening. Restore the matching file from a backup. A missing terrain cache may still allow an object view. Reconnect the installed game folder to load the campaign terrain.
+
 ## Inspect and place objects
 
 Press **Ctrl+F** and search for a model, type or serial number. Use **F** to center the selected object. The **Library** tab offers examples already present in the mission. Pick an example, then click the ground to place a copy.

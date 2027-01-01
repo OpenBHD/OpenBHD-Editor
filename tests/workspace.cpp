@@ -1,3 +1,4 @@
+#include <fstream>
 #include "../src/auxiliary.hpp"
 #include "../src/interface.hpp"
 #include <cassert>
@@ -268,6 +269,26 @@ int main(int argc, char **argv) {
     key(SDLK_ESCAPE);
     app.action("4 player starts");
     assert(app.dirty());
+    const auto changes = app.doc.bytes();
+    auto broken = root / "broken.bms";
+    fs::copy_file(file, broken);
+    std::ofstream(broken.string() + ".base") << "BH";
+    for (auto invalid : {broken, root / "missing.bms"}) {
+      bool failed = false;
+      try {
+        app.opened(invalid.u8string());
+      } catch (const std::exception &) {
+        failed = true;
+      }
+      assert(failed && app.dirty() && app.path == file && app.doc.bytes() == changes);
+    }
+    bool failed = false;
+    try {
+      app.savedAs((root / "missing" / "copy.bms").u8string());
+    } catch (const std::exception &) {
+      failed = true;
+    }
+    assert(failed && app.dirty() && app.path == file && app.doc.bytes() == changes);
     assert(app.save());
     app.opened(file.u8string());
     assert(app.doc.starts().size() == 4);

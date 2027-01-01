@@ -1,6 +1,7 @@
 #include "texture.hpp"
 #include "atomic.hpp"
 #include "interface.hpp"
+#include "media.hpp"
 #include <cstdio>
 
 namespace {
@@ -46,15 +47,9 @@ void TexturePanel::create(fs::path path, int size) {
   *this = std::move(fresh);
 }
 void TexturePanel::open(fs::path f) {
-  std::ifstream stream(f, std::ios::binary | std::ios::ate);
-  auto size = stream.tellg();
-  require(size >= 18 && size <= 80 * 1024 * 1024);
   TexturePanel draft;
   draft.source = std::move(f);
-  draft.current.data->resize(size_t(size));
-  stream.seekg(0);
-  require(
-      bool(stream.read(reinterpret_cast<char *>(draft.current.data->data()), size)));
+  media::read(draft.source, *draft.current.data, "texture", 18, 80);
   draft.decode();
   *this = std::move(draft);
 }
@@ -62,7 +57,8 @@ void TexturePanel::decode() {
   const auto &b = *current.data;
   auto u16 = [&](int p) { return unsigned(b[p]) | (unsigned(b[p + 1]) << 8); };
   auto u32 = [&](int p) { return u16(p) | (u16(p + 2) << 16); };
-  if (b[0] == 'B' && b[1] == 'M') {
+  const bool bmp = b[0] == 'B' && b[1] == 'M';
+  if (bmp) {
     require(b.size() >= 54 && u32(14) >= 40 && u32(14) <= b.size() - 14 &&
             u16(26) == 1 && u32(30) == 0);
     offset = u32(10);
@@ -82,13 +78,19 @@ void TexturePanel::decode() {
     offset = 18 + b[0];
     top = b[17] & 32;
     right = b[17] & 16;
-    hasAlpha = bpp == 4 && (b[17] & 15) == 8;
+    auto alpha = b[17] & 15;
+    if (alpha != 0 && (bpp != 4 || alpha != 8))
+      throw std::runtime_error("Unsupported TGA alpha depth. Use 0 or 8 alpha bits.");
+    hasAlpha = alpha == 8;
   }
   require(width > 0 && width <= 4096 && height > 0 && height <= 4096);
   stride = width * bpp;
-  if (b[0] == 'B' && b[1] == 'M')
+  if (bmp)
     stride = (stride + 3) & ~size_t(3);
-  require(offset + height * stride <= b.size());
+  if (offset > b.size() || height * stride > b.size() - offset)
+    throw std::runtime_error("The texture is truncated. Re-export the source image.");
+  if (bmp && (u32(2) > b.size() || u32(2) < offset + height * stride))
+    throw std::runtime_error("Invalid BMP file length. Re-export the source image.");
 }
 size_t TexturePanel::address(int x, int y) const {
   return offset + (top ? y : height - 1 - y) * stride +

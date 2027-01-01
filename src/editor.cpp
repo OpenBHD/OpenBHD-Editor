@@ -100,8 +100,11 @@ void Editor::opened(const string &s) {
     auto meta = file;
     meta += ".base";
     char data[5] = {};
-    if (fs::is_regular_file(meta) && fs::file_size(meta) == 4 &&
-        std::ifstream(meta, std::ios::binary).read(data, 4)) {
+    auto status = fs::symlink_status(meta);
+    if (fs::exists(status)) {
+      if (!fs::is_regular_file(status) || fs::file_size(meta) != 4 ||
+          !std::ifstream(meta, std::ios::binary).read(data, 4))
+        throw std::runtime_error("Damaged .bms.base file. Restore the four-character campaign code.");
       editor::Document original;
       code.assign(data, 4);
       if (code.find_first_not_of("0123456789", 2) != string::npos ||
@@ -149,8 +152,9 @@ bool Editor::savedAs(const string &s) {
   if (script.dirty() && !path.empty() && file != path)
     throw std::runtime_error(
         "Save script changes before changing the mission filename");
+  SaveBatch batch;
   if (script.dirty() && !path.empty())
-    script.save();
+    script.save(&batch);
   if (!base.empty() && path != file) {
     auto wac = file;
     wac.replace_extension(".wac");
@@ -174,31 +178,21 @@ bool Editor::savedAs(const string &s) {
           throw std::runtime_error("Cannot read mission script");
       }
     }
-    writeAtomic(meta, base);
-    bool created = false;
-    try {
-      if (!content.empty()) {
-        writeAtomic(wac, content);
-        created = true;
-      }
-      doc.save(file);
-    } catch (...) {
-      std::error_code error;
-      if (created)
-        fs::remove(wac, error);
-      fs::remove(meta, error);
-      throw;
-    }
-  } else if (path != file || doc.dirty() || !fs::exists(file))
-    doc.save(file);
+    writeAtomic(meta, base, &batch);
+    if (!content.empty())
+      writeAtomic(wac, content, &batch);
+  }
+  view.saveLand(file, &batch);
+  compounds.save(file, &batch);
+  cinema.save(file, doc.events(), &batch);
+  navigation.save(file, &batch);
+  if (path != file || doc.dirty() || !fs::exists(file))
+    doc.save(file, &batch);
+  batch.commit();
   script = Script{};
   scripting = false;
   path = file;
   source = file.filename().u8string();
-  view.saveLand(file);
-  compounds.save(file);
-  cinema.save(file, doc.events());
-  navigation.save(file);
   notice = "Saved " + source;
   title();
   return true;
@@ -214,11 +208,12 @@ bool Editor::save() {
     return false;
   if (field >= 0)
     applyField();
-  if (script.dirty() && !path.empty())
-    script.save();
   if (!navigation.dirty() && !cinema.dirty() && !compounds.dirty() && !doc.dirty() && !view.landDirty() &&
-      !path.empty())
+      !path.empty() && fs::is_regular_file(path)) {
+    if (script.dirty())
+      script.save();
     return true;
+  }
   if (path.empty()) {
     requestSaveAs();
     return false;
@@ -261,9 +256,11 @@ void Editor::action(string s) {
       theme = i;
       savedPalette = colors[theme];
       if (!prefs.empty()) {
-        std::ofstream f(prefs);
-        if (!(f << theme))
-          notice = "Theme changed for this session only";
+        try {
+          writeAtomic(prefs, std::to_string(theme));
+        } catch (const std::exception &ex) {
+          notice = string("Theme changed for this session only. ") + ex.what();
+        }
       }
       return;
     }
@@ -767,7 +764,7 @@ void Editor::event(const SDL_Event &e) {
     int previous = theme;
     if (appearance.event(e, theme, savedPalette) && theme != previous &&
         !appearance.visible() && !prefs.empty())
-      std::ofstream(prefs) << theme;
+      writeAtomic(prefs, std::to_string(theme));
     return;
   }
   if (scripting && e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_S &&

@@ -76,6 +76,31 @@ int main() {
   assert(!a.dirty());
   click(450, 50);
   assert(a.dirty());
+  auto broken = dir / "broken.wav";
+  auto reject = [&](string reason) {
+    try {
+      a.open(broken);
+      assert(false);
+    } catch (const std::runtime_error &error) {
+      assert(string(error.what()).find(reason) != string::npos);
+    }
+    assert(a.dirty());
+  };
+  reject("missing");
+  std::ofstream(broken, std::ios::binary) << raw.substr(0, 12);
+  reject("header");
+  std::ofstream(broken, std::ios::binary) << raw.substr(0, 56);
+  reject("RIFF");
+  auto invalid = raw;
+  invalid.replace(40, 4, 4, char(255));
+  std::ofstream(broken, std::ios::binary) << invalid;
+  reject("chunk");
+  invalid = raw;
+  invalid[40] = 15;
+  std::ofstream(broken, std::ios::binary) << invalid;
+  reject("frames");
+  fs::resize_file(broken, 8 * 1024 * 1024 + 1);
+  reject("8 MiB");
   a.save();
   assert(!a.dirty() && readFile(source) == raw);
   auto reversed = readFile(dir / "radio-edit.wav");

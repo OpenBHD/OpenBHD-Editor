@@ -1,4 +1,5 @@
 #pragma once
+class SaveBatch;
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -99,7 +100,7 @@ class View {
     }
     void loadLand(const std::filesystem::path &);
     std::vector<unsigned char> landBytes() const;
-    void saveLand(const std::filesystem::path &);
+    void saveLand(const std::filesystem::path &, SaveBatch *batch = nullptr);
     bool landDirty() const;
     bool brush(double east, double north, double radius, double delta);
     bool setWater(double meters);

@@ -1,4 +1,5 @@
 #pragma once
+class SaveBatch;
 #include <cstddef>
 #include <array>
 #include <cstdint>
@@ -82,7 +83,7 @@ class Document {
   public:
     void load(const std::filesystem::path &);
     void loadBytes(Bytes);
-    void save(const std::filesystem::path &);
+    void save(const std::filesystem::path &, SaveBatch *batch = nullptr);
     const Bytes &bytes() const { return state.bytes; }
     const std::vector<Object> &objects() const { return state.objects; }
     std::string title() const;
