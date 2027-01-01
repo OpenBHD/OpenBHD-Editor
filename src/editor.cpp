@@ -10,7 +10,7 @@ void Editor::modelFile(const string &path, bool exporting) {
       file += ".obj";
     model.exportObj(file);
   } else {
-    if (workspace.visible || modManager.visible() || missionPanel.open || navigation.visible() || cinema.visible() || versions.visible() || debugger.visible() || markerDialog ||
+    if (atlas.visible() || routeEditor.visible() || workspace.visible || modManager.visible() || missionPanel.open || navigation.visible() || cinema.visible() || versions.visible() || debugger.visible() || markerDialog ||
         creating || areaPanel || toolbarConfig.visible() || bindings.visible() || audio || texture)
       throw std::runtime_error("Close the current tool before importing a model");
     model.importFile(file);
@@ -30,7 +30,9 @@ void Editor::reset() {
   play.close();
   view.mapCorner = mapCorner;
   view.minimap = mapShown;
-  closeAuxiliary();
+  suspendAuxiliary();
+  atlas.close();
+  routeEditor = {};
   ++generation;
   missionPanel = {};
   areaPanel = creating = false;
@@ -273,7 +275,15 @@ void Editor::action(string s) {
     appearance.open(theme, savedPalette, prefs);
     return;
   }
-  if (s == "Find command") {
+  if (s == "New texture") return requestNewTexture();
+  if (s == "Animation editor") {
+    model.create();
+    model.animate();
+    modeling = true;
+    return;
+  }
+  if (s == "Find command" || s == "Command palette") {
+    hits.clear();
     term.clear();
     match = 0;
     findPanel = true;
@@ -319,9 +329,10 @@ void Editor::action(string s) {
     return learn.open(s == "Welcome");
   if (s == "Pop out tools")
     return toggleInspectorWindow(*this);
-  if (panelDetached && (s == "Reset layout" || s == "Toggle side panel" ||
-                        s == "Move tools to other side"))
+  if (s == "Reset layout")
     closeAuxiliary();
+  else if (panelDetached && (s == "Toggle side panel" || s == "Move tools to other side"))
+    closeAuxiliary(PaneKind::Tools);
   if (s == "Move minimap") {
     view.mapCorner = mapCorner = (mapCorner + 1) % 4;
     view.minimap = mapShown = true;
@@ -357,9 +368,13 @@ void Editor::action(string s) {
     return changePage(s == "Behavior fields");
   if (!loaded())
     return;
+  if (s == "Map editor" || s == "Heatmaps")
+    return atlas.open(*this, s == "Heatmaps");
+  if (s == "Waypoints") return routeEditor.open(*this);
+  if (s == "Route lines") {view.routeLines=!view.routeLines;return;}
   if (s == "Pop out map" || s == "Pop out camera")
     return openSceneWindow(*this, s == "Pop out map");
-  if (s == "Close second window")
+  if (s == "Close second window" || s == "Dock all windows")
     return closeAuxiliary();
   if (s == "Place marker")
     return openMarker();
@@ -415,7 +430,7 @@ void Editor::action(string s) {
     return;
   }
   if (s == "Benchmark") {
-    profile.open(view, doc, sel);
+    profile.open(*this);
     return;
   }
   if (s == "Play in viewport" || s == "Play fullscreen")
@@ -662,6 +677,8 @@ void Editor::event(const SDL_Event &e) {
     title();
     return;
   }
+  if (atlas.visible()) {atlas.event(*this,e);title();return;}
+  if (routeEditor.visible()) {routeEditor.event(*this,e);title();return;}
   if (workspace.visible) return workspace.event(*this,e);
   if (missionPanel.open) return missionPanelEvent(e);
   if(navigation.visible()){

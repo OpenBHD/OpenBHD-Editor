@@ -3,6 +3,10 @@
 #include "interface.hpp"
 #include "land.hpp"
 
+namespace {
+bool selectionBlocked(const Editor &);
+}
+
 // Keep the renderer's depth, navigation and hit tests local to this window.
 // Share the mission and terrain, including edits made after the window opened.
 class AuxiliaryView final : public AuxiliaryPane {
@@ -30,6 +34,7 @@ class AuxiliaryView final : public AuxiliaryPane {
     view.land = main.land;
     view.water = main.water;
     view.spacing = main.spacing;
+    view.routeLines = main.routeLines;
     view.groundMaterial = main.groundMaterial;
     view.setAtmosphere(main.atmosphere);
     std::copy_n(main.show, 4, view.show);
@@ -58,7 +63,9 @@ class AuxiliaryView final : public AuxiliaryPane {
   }
 
 public:
-  AuxiliaryView(Editor &e, bool top) : editor(e) {
+  const bool mapWindow;
+  PaneKind kind() const override {return mapWindow ? PaneKind::Map : PaneKind::Camera;}
+  AuxiliaryView(Editor &e, bool top) : editor(e), mapWindow(top) {
     auto &main = editor.view;
     view.focus(main.x, main.y, main.z);
     view.distance = main.distance;
@@ -143,6 +150,8 @@ public:
         view.focus(point.first, point.second, view.ground(point.first, point.second));
         return;
       }
+      if (selectionBlocked(editor))
+        return;
       int id = view.pick(x, y);
       if (id >= 0 && size_t(id) < editor.doc.objects().size()) {
         editor.applyField();
@@ -177,12 +186,12 @@ std::unique_ptr<AuxiliaryPane> makeCameraPane(Editor &editor, bool top) {
 void openSceneWindow(Editor &editor, bool top) {
   if (!editor.loaded())
     throw std::runtime_error("Open a mission first");
-  openAuxiliary("OpenBHD Camera", makeCameraPane(editor, top));
+  openAuxiliary(top?"OpenBHD Map":"OpenBHD Camera", makeCameraPane(editor, top));
 }
 
 namespace {
-bool inspectorBlocked(const Editor &e) {
-  return !e.loaded() || e.menu >= 0 || e.modManager.visible() || e.workspace.visible || e.missionPanel.open ||
+bool selectionBlocked(const Editor &e) {
+  return !e.loaded() || e.menu >= 0 || e.atlas.visible() || e.routeEditor.visible() || e.modManager.visible() || e.workspace.visible || e.missionPanel.open ||
          e.navigation.visible() || e.cinema.visible() || e.versions.visible() ||
          e.debugger.visible() || e.markerDialog || e.creating || e.areaPanel ||
          e.toolbarConfig.visible() || e.bindings.visible() || e.audio || e.texture ||
@@ -232,7 +241,7 @@ public:
     std::fill(canvas.pixels.begin(), canvas.pixels.end(), p.panel);
     hits.clear();
     hints.clear();
-    if (inspectorBlocked(editor)) {
+    if (selectionBlocked(editor)) {
       canvas.text(12, 15, "Finish the active tool in the editor.", p.muted);
       return;
     }
@@ -245,7 +254,7 @@ public:
                  p.muted);
   }
   void event(const SDL_Event &e) override {
-    if (inspectorBlocked(editor))
+    if (selectionBlocked(editor))
       return;
     if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
       editor.applyField();
@@ -289,7 +298,7 @@ std::unique_ptr<AuxiliaryPane> makeInspectorPane(Editor &editor) {
 }
 void toggleInspectorWindow(Editor &editor) {
   if (editor.panelDetached) {
-    closeAuxiliary();
+    closeAuxiliary(PaneKind::Tools);
     return;
   }
   if (!editor.loaded())
@@ -297,4 +306,10 @@ void toggleInspectorWindow(Editor &editor) {
   editor.applyField();
   editor.showPanel();
   openAuxiliary("OpenBHD Tools", makeInspectorPane(editor));
+}
+
+void Editor::restoreWindow(PaneKind kind) {
+  if (kind == PaneKind::Tools) {
+    if (!panelHidden && !panelDetached) toggleInspectorWindow(*this);
+  } else openSceneWindow(*this,kind==PaneKind::Map);
 }

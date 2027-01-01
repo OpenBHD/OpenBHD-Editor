@@ -35,7 +35,7 @@ Report the editor revision, platform, driver, campaign code and steps to reprodu
 
 | Linux software suite | Lines | Functions | Branches |
 | --- | ---: | ---: | ---: |
-| Installed campaigns and synthetic projects | 88.79% | 91.69% | 71.15% |
+| Installed campaigns and synthetic projects | 88.72% | 90.97% | 71.14% |
 
 The installed campaign run enforces 85% line coverage for the instrumented editor source. The public workflow runs without game data. These numbers exclude graphics drivers, the separate GPU builds, test code, the campaign export helper and the OpenBHD engine. They measure code execution, not mission completion.
 

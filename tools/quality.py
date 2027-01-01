@@ -73,11 +73,11 @@ with tempfile.TemporaryDirectory() as directory:
         print("Checking", name, flush=True)
         if name == "main":
             if game:
-                for script in ["tests/mcp.py", "tests/live.py", "tests/assets_mcp.py", "tests/studio.py"]:
+                for script in ["tests/mcp.py", "tests/live.py", "tests/assets_mcp.py", "tests/studio.py", "tests/routes_mcp.py"]:
                     run(sys.executable, script, binary, game)
         elif name == "workspace":
             run(binary, work, *([game] if game else []))
-        elif name in {"debugger", "simulation", "preview_play"} or (game and name in {"view","weather"}):
+        elif name in {"debugger", "simulation", "preview_play"} or (game and name in {"view","weather","atlas"}):
             run(binary, game)
         elif name in {"appearance", "bindings", "compound", "history", "land",
                       "learn", "paint", "texture", "versions", "cinema", "scene_tools"}:

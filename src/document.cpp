@@ -211,7 +211,59 @@ bool Document::coop() const { return !bytes().empty() && bytes()[139] == 1; }
 
 bool Document::routeLoops(int route) const {
     require(!bytes().empty() && route >= 1 && route <= 124, "Invalid route");
-    return !get(bytes(), state.first + stride * objects().size() + route * 136);
+    return routeClosed(route);
+}
+void Document::routeSettings(size_t index, int radius, bool loop) {
+    require(index < objects().size() && objects()[index].type == waypoint, "Select a waypoint");
+    auto route = objects()[index].route;
+    require(route >= 1 && route <= 124 && radius >= 0 && radius <= 65535, "Invalid radius or route");
+    auto b = bytes();
+    put(b, state.first + stride * index + 28, radius, 2);
+    auto offset = state.first + stride * objects().size() + route * 136;
+    b[offset] = (b[offset] & 0xfe) | unsigned(!loop);
+    commit(std::move(b));
+}
+
+// MED uses Reached Waypoint followed by Group or Single Velocity. A timed
+// wait adds a delayed resume on the same trigger. Both events undo together.
+void Document::arrivalSpeed(size_t index, bool group, int target, int speed, int holdSeconds) {
+    require(index < objects().size() && objects()[index].type == waypoint, "Select a waypoint");
+    const auto &o = objects()[index];
+    require(o.route >= 1 && o.route <= 124, "Invalid route");
+    require(target > 0 && (group ? target > 1 && target <= 127 : target != 10000),
+            "Select an AI target");
+    require(speed >= 0 && speed <= 300 && holdSeconds >= 0 && holdSeconds <= 511 &&
+            (!holdSeconds || speed), "Invalid speed or wait time");
+    int matches = 0, actors = 0;
+    for (auto &a : objects()) {
+        matches += a.type == waypoint && a.route == o.route && a.waypoint == o.waypoint;
+        actors += a.partition != 2 && (group ? a.group : a.id) == target;
+    }
+    require(matches == 1, "Ambiguous waypoint number");
+    require(actors && (group || actors == 1), "Missing or ambiguous target");
+    Record trigger{0, group ? 1 : 2, 7, target, o.route, o.waypoint, -1, 0};
+    Record order{0, group ? 11 : 23, 0, target, holdSeconds ? 0 : speed, -1, -1, 0};
+    for (int i = 0; i < events(); ++i) {
+        auto event = eventData(i);
+        if (std::find(event.triggers.begin(), event.triggers.end(), trigger) == event.triggers.end())
+            continue;
+        for (auto &a : event.actions)
+            if (a[3] == target && (a[1] == order[1] ||
+                (a[1] == (group ? 3 : 21) && (a[2] == 29 || a[2] == 30))))
+                throw std::runtime_error("Speed already set. Edit event " + std::to_string(i) + ".");
+    }
+    Document trial;
+    trial.loadBytes(bytes());
+    EventData event;
+    event.triggers.push_back(trigger);
+    event.actions.push_back(order);
+    trial.replaceEventData(trial.events(), event);
+    if (holdSeconds) {
+        event.delay = uint32_t(holdSeconds) * 4194304u;
+        event.actions[0][4] = speed;
+        trial.replaceEventData(trial.events(), event);
+    }
+    commit(std::move(trial.state.bytes));
 }
 std::string Document::destinationEffect(size_t index) const {
     require(index < objects().size() && objects()[index].type == 6088, "Select a destination");

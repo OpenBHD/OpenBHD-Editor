@@ -1,4 +1,9 @@
 #include "interface.hpp"
+void Editor::newTexture(const std::string &file) {
+  auto panel = std::make_unique<TexturePanel>();
+  panel->create(fs::u8path(file));
+  texture = std::move(panel);
+}
 void Editor::mediaOpened(const string &file, bool sound) {
   if (sound) {
     auto panel = std::make_unique<AudioPanel>();

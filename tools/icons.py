@@ -55,6 +55,10 @@ NAMES = {
     "Move minimap": "move", "Customize toolbar": "settings-2", "Single view": "square",
     **{f"Save position {n}": "bookmark-plus" for n in range(1, 4)},
     **{f"Recall position {n}": "bookmark" for n in range(1, 4)},
+    "Map editor": "map-pinned", "Heatmaps": "chart-no-axes-combined",
+    "Waypoints": "waypoints", "Route lines": "route",
+    "Animation editor": "clapperboard", "New texture": "image-plus",
+    "Command palette": "square-terminal", "Dock all windows": "panels-top-left",
     "Minimize": "minus", "Maximize": "square",
 }
 

@@ -27,13 +27,24 @@ In **Mesh**, add a cube, plane, cylinder or sphere beside the model along its lo
 
 ## Materials
 
-Choose **Material** and start with a preset or adjust the linear red, green, blue, roughness and metalness values. The viewport uses a directional light and a GGX specular highlight.
+Choose **Material** and start with a preset. Click a value, type a percentage and press Enter to adjust the linear red, green, blue, roughness and metalness values. The viewport uses a directional light and a GGX specular highlight.
 
-Drop uncompressed 24 or 32 bit TGA images up to 4096 by 4096 onto a model with UVs. Names containing `normal`, `rough` or `metal` select the corresponding map. Other names set base color. Each map overrides the matching material channels until you click **Clear preview maps**. Use OpenGL tangent-space normals. The [texture editor](media.md) can generate normal and roughness maps.
+Drop uncompressed 24 or 32 bit TGA images up to 4096 by 4096 onto a model with UVs. Names containing `normal`, `rough` or `metal` select the corresponding map. Other names set base color. Each map overrides the matching material channels until you click **Clear preview maps**. Use OpenGL tangent-space normals. The [texture editor](media.md) can generate a complete map set. Drop albedo, normal, roughness and metalness separately for this preview.
 
 ## Animation and export
 
-In **Animate**, drag the timeline, then adjust east, north, height, yaw or scale to set a key automatically. Press **K** to hold the current pose at a frame. Use the left and right arrow keys to step, **Space** to play and **Delete** to remove a key in this tab. The whole mesh moves together over ten seconds at 20 frames per second.
+Choose **Animation editor** in **Assets** for a cube with a starting key. To use your own mesh, open it and choose **Animate**. The timeline moves the whole mesh. You can store up to 2,048 keys.
+
+### Make a turntable
+
+1. Press Home, then K. Click the **End** value below the model, type **60** and press Enter. Set the frame rate to **30** the same way.
+2. Press End. Click the **Yaw** value, type **360** and press Enter. The editor adds a key at frame 60. Use **Rot X** or **Rot Y** to tilt the model.
+3. Press Home and click **Linear** to switch to **Smooth**. Press Space to play. The two-second turn accelerates at the beginning and slows near the end.
+4. Click the curve again for **Hold**. This keeps the first pose until the next key. The curve on each key controls the interval after it.
+
+Drag the ruler to scrub. Use Left and Right to step. Press Insert or K to add a key, Delete to remove it or Ctrl+Left and Ctrl+Right to move it one frame. Moving never overwrites another key. Ctrl+C samples a pose, even between keys. Ctrl+V inserts or replaces the key under the playhead. Undo and redo also cover changes to timing.
+
+Set an end frame from 1 to 3,600 and a rate from 1 to 60 frames per second. The preview samples the clip on the editor's 20 Hz clock. Rates above 20 skip displayed frames during playback. Step through individual frames to inspect them. Position uses metres. Rotation applies around X, Y and then Z in degrees. Scale is uniform.
 
 Press **Ctrl+S** to export an OBJ. Transforms are baked into the geometry. OpenBHD stores numeric material values and rigid animation keys in OBJ comments. Other applications may strip those comments. Keep the original image files separately. Preview maps are temporary. Export leaves campaign assets and archives untouched.
 

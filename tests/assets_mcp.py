@@ -66,6 +66,18 @@ with tempfile.TemporaryDirectory() as temp:
             assert tools["asset_inspect"]["annotations"]["readOnlyHint"]
             assert not tools["asset_export"]["annotations"]["readOnlyHint"]
             initial = call("editor_status")
+            maps=call("asset_material",source="tile.tga",name="pbr",metalness=100)
+            assert len(maps["maps"])==6 and (root/"pbr"/"orm.tga").read_bytes()[18]==255
+            for name in ["pbr","../pbr","CON"]:
+                call("asset_material",bad=True,source="tile.tga",name=name)
+            call("asset_material",bad=True,source="tile.tga",name="noalpha",heightSource=4)
+            call("asset_export",bad=True,name="shortclip",primitive="plane",end=5,keys=[{"frame":6}])
+            clip=call("asset_export",name="longclip",primitive="cube",end=3600,fps=60,
+                      keys=[{"frame":0,"curve":"smooth"},{"frame":3600,"rotateX":360,"rotateY":90}])
+            assert clip["end"]==3600 and clip["fps"]==60
+            first=call("asset_inspect",source="longclip",limit=1,frame=900)
+            assert first["next"]==1 and first["rotateX"]==56.25
+            assert call("asset_inspect",source="longclip",offset=1)["keys"][0]["rotateY"]==90
             probe = call("asset_inspect", source="tile.obj", face=0)
             assert probe["triangles"] == 1 and len(probe["corners"]) == 3
             for source in ("../tile.obj", "C:\\tile.obj", "/etc/passwd", "tile.obj:stream",

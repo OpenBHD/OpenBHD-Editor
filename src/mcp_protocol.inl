@@ -65,7 +65,7 @@ struct Protocol {
                             (app.field >= 0 || app.drag || app.mapDrag || app.splitting || app.resizing || app.pan || app.rotate || app.boxing || app.eventPanel ||
                              app.markerDialog || app.markerPlacing || app.areaPanel ||
                              app.choosing || app.scripting || app.creating ||
-                             app.play.visible() || app.modManager.visible() || app.workspace.visible || app.missionPanel.open || app.toolbarConfig.visible() || app.profile.running() || app.paint.visible() || app.audio ||
+                             app.findPanel || app.atlas.visible() || app.routeEditor.visible() || app.play.visible() || app.modManager.visible() || app.workspace.visible || app.missionPanel.open || app.toolbarConfig.visible() || app.profile.running() || app.paint.visible() || app.audio ||
                              app.texture || app.modeling || app.sceneTools.visible() ||
                              app.debugger.visible() || app.versions.visible() ||
                              app.cinema.visible() || app.navigation.visible() || app.weather.visible())) {

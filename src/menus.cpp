@@ -1,81 +1,11 @@
+#include "commands.hpp"
 #include "interface.hpp"
 #include "icons.hpp"
 #include "renderer.hpp"
 #include <array>
 
 namespace {
-struct Section {
-  const char *title;
-  SDL_Keycode key;
-  std::vector<string> commands;
-};
-const Section sections[] = {
-    {"File",
-     SDLK_F,
-     {"New", "Open", "Campaign", "", "Save", "Save as", "Local history", "", "Play in viewport", "Play fullscreen", "Playtest", "",
-      "Exit"}},
-    {"Edit",
-     SDLK_E,
-     {"Undo", "Redo", "", "Copy", "Paste", "Paste at view center", "Duplicate",
-      "Delete", "Ground", "", "Find", "Find command"}},
-    {"View",
-     SDLK_V,
-     {
-         "Top View",
-         "3D View",
-         "Focus",
-         "Wireframe",
-         "Grid",
-         "Snap",
-         "Markers",
-         "",
-         "Vehicles",
-         "Buildings",
-         "Mission markers",
-         "People",
-         "",
-         "Toggle side panel",
-         "Software",
-#ifdef OPENBHD_GL
-         "OpenGL",
-#endif
-#ifdef OPENBHD_GPU
-         "Vulkan",
-#endif
-     }},
-    {"Window",
-     SDLK_W,
-     {"Mission map", "Split view", "Split horizontally", "Split vertically",
-      "Single view", "Dual cameras", "Swap cameras", "Reverse panes", "", "Minimap", "Move minimap", "", "Move tools to other side",
-      "Swap Grid and Show", "Pop out tools", "Pop out map", "Pop out camera", "Close second window", "",
-      "Customize layout", "Customize toolbar", "Reset layout"}},
-    {"Camera",
-     SDLK_C,
-     {"Return to camera", "North up", "", "Save position 1", "Save position 2",
-      "Save position 3", "", "Recall position 1", "Recall position 2",
-      "Recall position 3"}},
-    {"Scene",
-     SDLK_S,
-     {"Scene tools", "Place marker", "Navigation", "", "Terrain brush", "Raise",
-      "Lower", "Water +0.5", "Water -0.5", "Undo terrain", "Redo terrain"}},
-    {"Assets",
-     SDLK_A,
-     {"Mod manager", "", "Model viewer", "New model", "Import model", "", "Texture editor",
-      "Sound editor"}},
-    {"Tools",
-     SDLK_T,
-     {"Select", "Move", "Rotate", "Height", "", "Info", "Objects", "Library", "",
-      "Validate mission", "Mission debugger", "Benchmark", "Graphics and weather",
-      "Controls"}},
-    {"Mission",
-     SDLK_M,
-     {"General information", "Events", "Areas", "Script", "Cinematics", "Dialogue", "",
-      "Solo start", "2 player starts", "3 player starts", "4 player starts"}},
-    {"Appearance",
-     SDLK_P,
-     {"Graphite", "Maritime", "Woodland", "Limestone", "Classic light", "Classic dark",
-      "", "Customize..."}},
-    {"Help", SDLK_H, {"Welcome", "Tutorials", "", "Find command", "Controls"}}};
+using commands::sections;
 constexpr int count = int(std::size(sections));
 bool checked(const Editor &a, const string &s) {
   auto &v = a.view;
@@ -88,6 +18,9 @@ bool checked(const Editor &a, const string &s) {
     return a.panelRight;
   if (s == "Toggle side panel")
     return !a.panelHidden;
+  if (s == "Route lines") return v.routeLines;
+  if (s == "Pop out camera") return auxiliaryOpen(PaneKind::Camera);
+  if (s == "Pop out map") return auxiliaryOpen(PaneKind::Map);
   if (s == "Grid")
     return v.grid;
   if (s == "Snap")
@@ -289,77 +222,4 @@ bool Editor::menuEvent(const SDL_Event &e) {
   }
   return e.type == SDL_EVENT_MOUSE_WHEEL || e.type == SDL_EVENT_TEXT_INPUT ||
          e.type == SDL_EVENT_MOUSE_BUTTON_UP;
-}
-void Editor::filterCommands() {
-  matches.clear();
-  match = 0;
-  for (const auto &section : sections)
-    for (auto &name : section.commands) {
-      string folded = name;
-      for (auto &ch : folded)
-        if (ch >= 'A' && ch <= 'Z')
-          ch += 32;
-      if (!name.empty() && name != "Find command" &&
-          folded.find(term) != string::npos &&
-          std::find(matches.begin(), matches.end(), name) == matches.end())
-        matches.push_back(name);
-    }
-}
-void Editor::drawFind() {
-  int x = width / 2 - 185, y = height / 2 - 193;
-  hits.clear();
-  rect(x, y, 370, 386, p.line);
-  rect(x + 1, y + 1, 368, 384, p.panel);
-  label(x + 14, y + 12, "Find command", p.text, true);
-  rect(x + 12, y + 42, 346, 30, p.field);
-  label(x + 18, y + 49, term + "_", p.accent, false, 330);
-  int start = std::max(0, match - 8);
-  for (int i = start; i < int(matches.size()) && i < start + 9; i++) {
-    auto name = matches[i];
-    int at = y + 81 + (i - start) * 29;
-    button(x + 12, at, 346, 28, name, name, i == match, true, true);
-  }
-  if (matches.empty())
-    label(x + 16, y + 88, "No matches", p.muted);
-  label(x + 14, y + 353, "Enter to run     Esc to cancel", p.muted);
-}
-void Editor::findEvent(const SDL_Event &e) {
-  if (e.type == SDL_EVENT_TEXT_INPUT) {
-    for (char ch : string(e.text.text))
-      if (ch >= 32 && ch <= 126 && term.size() < 36)
-        term += char(SDL_tolower(ch));
-    filterCommands();
-  } else if (e.type == SDL_EVENT_KEY_DOWN) {
-    switch (e.key.key) {
-    case SDLK_ESCAPE:
-      findPanel = false;
-      break;
-    case SDLK_UP:
-      match = std::max(0, match - 1);
-      break;
-    case SDLK_DOWN:
-      if (match + 1 < int(matches.size()))
-        ++match;
-      break;
-    case SDLK_BACKSPACE:
-      if (!term.empty())
-        term.pop_back();
-      filterCommands();
-      break;
-    case SDLK_RETURN:
-      if (!matches.empty() && !e.key.repeat) {
-        findPanel = false;
-        action(matches[match]);
-      }
-      break;
-    }
-  } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-    SDL_Point pt{int(e.button.x), int(e.button.y)};
-    findPanel = false;
-    for (auto &hit : hits)
-      if (SDL_PointInRect(&pt, &hit.box)) {
-        hit.click();
-        return;
-      }
-  }
 }

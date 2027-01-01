@@ -15,6 +15,8 @@ constexpr Command commands[] = {{"Wireframe   W", SDLK_W},
                                 {"Reset   R", SDLK_R}};
 } // namespace
 ModelViewer::Request ModelViewer::event(const SDL_Event &e) {
+  if (!scene && numberEvent(e))
+    return Request::None;
   if (e.type == SDL_EVENT_KEY_DOWN) {
     if (e.key.key == SDLK_ESCAPE)
       return Request::Close;

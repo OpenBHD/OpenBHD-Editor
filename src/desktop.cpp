@@ -32,7 +32,7 @@ void monitor() {
   crash::start();
 #endif
 }
-void attach(SDL_Window *window) {
+static void setup(SDL_Window *window,bool main) {
   if (!window)
     return;
 #if SDL_VERSION_ATLEAST(3, 4, 0)
@@ -48,6 +48,7 @@ void attach(SDL_Window *window) {
       SDL_DestroySurface);
   if (image)
     SDL_SetWindowIcon(window, image.get());
+  if(!main)return;
   const char *setting = SDL_getenv("OPENBHD_TRAY");
   if (!tray && image && (!setting || std::strcmp(setting, "0") != 0) &&
       std::strcmp(SDL_GetCurrentVideoDriver(), "dummy") != 0) {
@@ -64,6 +65,7 @@ void attach(SDL_Window *window) {
       detach();
   }
 #endif
+  if(!main)return;
 #if defined(OPENBHD_SENTRY_DSN) && !defined(OPENBHD_NO_REPORTS)
   if (crash::pending()) {
     auto text = crash::preview() + "\n\nSend this summary and a random event ID to " +
@@ -96,3 +98,6 @@ void detach() {
   tray = nullptr;
 }
 } // namespace desktop
+
+void desktop::icon(SDL_Window *window){setup(window,false);}
+void desktop::attach(SDL_Window *window){setup(window,true);}

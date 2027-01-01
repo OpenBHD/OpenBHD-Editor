@@ -3,6 +3,8 @@
 #include "model.hpp"
 #include "surface.hpp"
 #include <cstdio>
+#include <charconv>
+#include "model_numeric.inl"
 namespace {
 enum EditButton {
   Axis,
@@ -18,6 +20,15 @@ enum EditButton {
   Previous,
   Play,
   Next,
+  CopyKey,
+  PasteKey,
+  MoveBack,
+  MoveForward,
+  Curve,
+  Shorten,
+  Lengthen,
+  Slower,
+  Faster,
   Channel,
   Animation = 100,
   Mesh,
@@ -25,9 +36,10 @@ enum EditButton {
   Operation = 110,
   Tone = 120,
   MaterialPreset = 130,
-  ClearMaps = 140
+  ClearMaps = 140,
+  Numeric = 150
 };
-constexpr int side = 232, lastFrame = 200;
+constexpr int side = 232;
 static string value(double v) {
   char buffer[48];
   std::snprintf(buffer, sizeof buffer, "%.4g", v);
@@ -70,19 +82,100 @@ void ModelViewer::remember() {
 void ModelViewer::tick() {
   if (!running)
     return;
-  frame = frame >= lastFrame ? 0 : frame + 1;
+  subframe += edit.fps;
+  frame = (frame + subframe / 20) % (edit.end + 1);
+  subframe %= 20;
 }
 void ModelViewer::seek(int n) {
   running = false;
-  frame = std::clamp(n, 0, lastFrame);
+  subframe = 0;
+  frame = std::clamp(n, 0, edit.end);
+}
+void ModelViewer::animate() {
+  tab = 0;
+  modify(Key);
+}
+void ModelViewer::clipCommand(int cmd) {
+  if (cmd == CopyKey) {
+    clipboard = model::sample(edit, frame);
+    clipboardEase = edit.curve(frame);
+    copied = true;
+    status = "Copied pose at frame " + to_string(frame);
+    return;
+  }
+  if (cmd == MoveBack || cmd == MoveForward) {
+    int target = frame + (cmd == MoveBack ? -1 : 1);
+    if (!edit.keys.count(frame) || target < 0 || target > edit.end ||
+        edit.keys.count(target)) {
+      status = "Select a key and move it to a free frame.";
+      return;
+    }
+    remember();
+    auto key = edit.keys.extract(frame);
+    key.key() = target;
+    edit.keys.insert(std::move(key));
+    auto ease = edit.easing.extract(frame);
+    if (ease) {
+      ease.key() = target;
+      edit.easing.insert(std::move(ease));
+    }
+    seek(target);
+    return;
+  }
+  if (cmd == Shorten || cmd == Lengthen) {
+    int amount = (SDL_GetModState() & SDL_KMOD_SHIFT) ? 1 : 10;
+    int end = std::clamp(edit.end + (cmd == Shorten ? -amount : amount), 1, 3600);
+    if (!edit.keys.empty() && edit.keys.rbegin()->first > end) {
+      status = "Move or delete keys past the new end first.";
+      return;
+    }
+    if (end != edit.end) {
+      remember();
+      edit.end = end;
+      seek(frame);
+    }
+    return;
+  }
+  if (cmd == Slower || cmd == Faster) {
+    int fps = std::clamp(edit.fps + (cmd == Slower ? -1 : 1), 1, 60);
+    if (fps != edit.fps) {
+      remember();
+      edit.fps = fps;
+    }
+    return;
+  }
+  if (cmd == PasteKey && !copied) {
+    status = "Copy a pose first.";
+    return;
+  }
+  auto pose = model::sample(edit, frame);
+  int curve = edit.curve(frame);
+  remember();
+  edit.keys[frame] = cmd == PasteKey ? clipboard : pose;
+  edit.easing[frame] = cmd == PasteKey ? clipboardEase : (curve + 1) % 3;
 }
 void ModelViewer::modify(int cmd) {
   status.clear();
+  if (cmd >= Numeric) {
+    running = false;
+    field = cmd - Numeric;
+    number.clear();
+    status = "Enter a value and press Enter. Esc cancels.";
+    return;
+  }
   if (cmd == Play) {
     running = !running;
     return;
   }
   running = false;
+  if ((cmd == PasteKey || cmd == Curve || cmd == Key ||
+       (cmd >= Channel && cmd < Animation)) &&
+      !edit.keys.count(frame) && edit.keys.size() >= 2048) {
+    status = "The clip already has 2048 keys.";
+    return;
+  }
+  if (cmd >= CopyKey && cmd < Channel)
+    return clipCommand(cmd);
   if (cmd == Previous || cmd == Next)
     return seek(frame + (cmd == Next ? 1 : -1));
   if (cmd == Undo || cmd == Redo) {
@@ -93,6 +186,7 @@ void ModelViewer::modify(int cmd) {
     to.push_back(std::move(edit));
     edit = std::move(from.back());
     from.pop_back();
+    seek(frame);
     extent = geometry().extent;
     faces.clear();
     face = -1;
@@ -156,6 +250,7 @@ void ModelViewer::modify(int cmd) {
     break;
   case Remove:
     edit.keys.erase(frame);
+    edit.easing.erase(frame);
     break;
   case Key:
     edit.keys[frame] = pose;
@@ -164,7 +259,7 @@ void ModelViewer::modify(int cmd) {
     int channel = (cmd - Channel) / 2;
     double sign = (cmd - Channel) % 2 ? 1 : -1;
     double step = channel == 4   ? .05
-                  : channel == 3 ? 5.
+                  : channel >= 3 ? 5.
                                  : std::max(.0001, extent * edit.scale * .025);
     pose.at(channel) =
         std::clamp(pose.at(channel) + sign * step, channel == 4 ? .05 : -100000.,
@@ -176,6 +271,14 @@ void ModelViewer::modify(int cmd) {
 void ModelViewer::authorEvent(const SDL_Event &e) {
   if (e.type == SDL_EVENT_KEY_DOWN) {
     if (e.key.mod & SDL_KMOD_CTRL) {
+      if (tab == 0 && e.key.key == SDLK_C)
+        modify(CopyKey);
+      if (tab == 0 && e.key.key == SDLK_V)
+        modify(PasteKey);
+      if (tab == 0 && e.key.key == SDLK_LEFT)
+        modify(MoveBack);
+      if (tab == 0 && e.key.key == SDLK_RIGHT)
+        modify(MoveForward);
       if (e.key.key == SDLK_Z)
         modify(Undo);
       if (e.key.key == SDLK_Y)
@@ -186,7 +289,11 @@ void ModelViewer::authorEvent(const SDL_Event &e) {
       modify(Previous);
     else if (e.key.key == SDLK_RIGHT)
       modify(Next);
-    else if (e.key.key == SDLK_K)
+    else if (e.key.key == SDLK_HOME)
+      seek(0);
+    else if (e.key.key == SDLK_END)
+      seek(edit.end);
+    else if (e.key.key == SDLK_K || e.key.key == SDLK_INSERT)
       modify(Key);
     else if (e.key.key == SDLK_PAGEUP || e.key.key == SDLK_PAGEDOWN)
       browse(e.key.key == SDLK_PAGEUP ? -1 : 1);
@@ -194,8 +301,7 @@ void ModelViewer::authorEvent(const SDL_Event &e) {
       modify(tab == 1 ? Operation + model::Erase : Remove);
   }
   auto at = [&](int x) {
-    seek(
-        int(std::round((x - 16) * double(lastFrame) / std::max(1, width - side - 32))));
+    seek(int(std::round((x - 16) * double(edit.end) / std::max(1, width - side - 32))));
   };
   if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
     SDL_Point pt{int(e.button.x), int(e.button.y)};
@@ -238,6 +344,14 @@ void ModelViewer::author(Canvas &c, const Palette &p) {
     c.text(x + start + (icon.empty() ? 0 : 20), y + 5, label, ink);
     buttons.push_back({{x, y, w, 26}, code});
   };
+  auto input = [&](int px, int py, int w, string text, int index) {
+    bool active = field == index;
+    if (active)
+      text = number + "_";
+    while (!text.empty() && c.width(text) > w - 6)
+      text.erase(0, 1);
+    button(px, py, w, text, Numeric + index, active);
+  };
   int x = edge + 10;
   triangles = geometry().corners.size() / 3;
   c.text(x, 82, to_string(triangles) + (triangles == 1 ? " triangle" : " triangles"),
@@ -273,8 +387,8 @@ void ModelViewer::author(Canvas &c, const Palette &p) {
       int y = 299 + i * 30;
       c.text(x, y + 5, labels[i], p.muted);
       button(x + 86, y, 28, "-", Tone + i * 2);
-      c.text(x + 121, y + 5, to_string(int(std::round(edit.material[i] * 100))) + "%",
-             p.text);
+      input(x + 117, y, 63, to_string(int(std::round(edit.material[i] * 100))) + "%",
+            9 + i);
       button(x + 183, y, 28, "+", Tone + i * 2 + 1);
     }
     c.text(x, 457, "Material presets", p.text, true);
@@ -282,29 +396,27 @@ void ModelViewer::author(Canvas &c, const Palette &p) {
       button(x + (i % 2) * 108, 482 + (i / 2) * 31, 103, preset[i], MaterialPreset + i);
   } else {
     auto pose = model::sample(edit, frame);
-    const char *labels[] = {"East", "North", "Height", "Yaw", "Scale"};
-    for (int i = 0; i < 5; ++i) {
+    const char *labels[] = {"East",  "North", "Height", "Yaw",
+                            "Scale", "Rot X", "Rot Y"};
+    for (int i = 0; i < 7; ++i) {
       int y = 296 + i * 30;
       c.text(x, y + 5, labels[i], p.muted);
       button(x + 56, y, 29, "-", Channel + 2 * i);
-      c.text(x + 93, y + 5, value(pose[i]), p.text);
+      input(x + 88, y, 91, value(pose[i]), i);
       button(x + 182, y, 29, "+", Channel + 2 * i + 1);
     }
-    button(x, 454, 103, "Set key", Key, edit.keys.count(frame));
-    button(x + 108, 454, 103, "Remove key", Remove);
-    c.text(x, 493,
-           to_string(edit.keys.size()) +
-               (edit.keys.size() == 1 ? " key    20 fps" : " keys    20 fps"),
-           p.muted);
-    button(x, 518, 50, "Prev", Previous);
-    button(x + 55, 518, 98, running ? "Pause" : "Play", Play, running);
-    button(x + 158, 518, 53, "Next", Next);
+    button(x, 508, 103, "Set key", Key, edit.keys.count(frame));
+    button(x + 108, 508, 103, "Remove key", Remove);
+
+    button(x, 539, 50, "Prev", Previous);
+    button(x + 55, 539, 98, running ? "Pause" : "Play", Play, running);
+    button(x + 158, 539, 53, "Next", Next);
   }
   if (tab == 2 && hasMaps)
     button(x, 553, 211, "Clear preview maps", ClearMaps);
   else if (tab == 2 && library.empty())
     c.text(x, 559, "Drop TGA maps to preview", p.muted);
-  else if (!library.empty())
+  else if (tab != 0 && !library.empty())
     c.text(x, 559,
            to_string(index + 1) + " of " + to_string(library.size()) +
                "    PgUp   PgDn",
@@ -312,22 +424,38 @@ void ModelViewer::author(Canvas &c, const Palette &p) {
   importedMesh(c, 0, 76, edge, height - 182, p.accent);
   box(0, height - 106, edge, 74, p.base);
   c.text(16, height - 99,
-         "Frame " + to_string(frame) + "    " + value(frame * .05) + " s", p.text,
-         true);
-  c.text(202, height - 99,
-         tab == 1 ? "Delete removes the selected triangle"
-                  : "Space plays    K sets a key    Delete removes it",
-         p.muted);
+         "Frame " + to_string(frame) +
+             (edge >= 690 ? "    " + value(double(frame) / edit.fps) + " s" : ""),
+         p.text, true);
+  if (tab == 0) {
+    int y = height - 105;
+    constexpr const char *curves[] = {"Linear", "Smooth", "Hold"};
+    int start = std::min(194, edge - 496);
+    button(start, y, 80, curves[edit.curve(frame)], Curve);
+    button(start + 86, y, 64, "Copy", CopyKey);
+    button(start + 155, y, 64, "Paste", PasteKey);
+    auto stepper = [&](int pos, string label, int minus) {
+      button(pos, y, 25, "-", minus);
+      input(pos + 28, y, 72, label, minus == Shorten ? 7 : 8);
+      button(pos + 103, y, 25, "+", minus + 1);
+    };
+    stepper(start + 228, "End " + to_string(edit.end), Shorten);
+    stepper(start + 365, to_string(edit.fps) + " fps", Slower);
+  } else
+    c.text(202, height - 99, "Select a triangle in Mesh to edit its shape.", p.muted);
   int track = edge - 32, baseline = height - 48;
   box(16, baseline, track, 1, p.line);
   for (int i = 0; i <= 10; ++i) {
     int pos = 16 + i * track / 10;
     box(pos, baseline - 7, 1, 8, p.line);
-    c.text(pos - 6, baseline - 25, to_string(i), p.muted);
+    if (i == 0 || i == 10 || edit.end >= 10) {
+      auto tick = to_string(edit.end * i / 10);
+      c.text(std::min(edge - c.width(tick) - 4, pos - 6), baseline - 25, tick, p.muted);
+    }
   }
   for (auto &key : edit.keys)
-    box(13 + key.first * track / lastFrame, baseline - 10, 7, 11, p.text);
-  box(15 + frame * track / lastFrame, baseline - 10, 3, 16, p.accent);
+    box(13 + key.first * track / edit.end, baseline - 10, 7, 11, p.text);
+  box(15 + frame * track / edit.end, baseline - 10, 3, 16, p.accent);
   c.text(12, height - 24,
          status.empty() ? "Drag to orbit    Wheel to zoom    Drag the timeline to scrub"
                         : status,

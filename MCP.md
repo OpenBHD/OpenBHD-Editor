@@ -14,10 +14,11 @@ python3 tests/mcp.py dist/OpenBHD-Editor "$GAME"
 
 Set `OPENBHD_MCP_TOOLS=mission,navigation,environment,cinematic` in the client process environment to advertise and accept just these families plus `editor_status`. Omit the variable for all tools allowed by the session. Start with a few records. Request a screenshot only when a visual check matters.
 
+- Enable the `route` family for [waypoint settings and arrival events](docs/routes.md#mcp). Call `route_inspect` to list occupied routes.
 - Use `navigation_inspect` to read 16 nodes by default or up to 64 per call. Pass the returned `next` as `start`. See [graph editing](docs/navigation.md).
 - Call `environment_inspect` for available skies. Use `environment_set` with `preset` and `fog` in metres. Zero inherits the preset.
 - Call `cinematic_list` with track `intro`, `outro` or `dialogue`. Use `cinematic_edit` to append a cue or supply an index to change it. For example, send `{"track":"dialogue","delay":1,"subtitle":"Move out","voice":"go.wav"}`. Put the recording in `voices/go.wav` under the session workspace before saving. Each clip can use up to 8 MiB and the mission can reference up to 64 MiB.
-- Use the [asset tools](docs/assets-mcp.md) in a private editing session to inspect media or export a modified model.
+- Use the [asset tools](docs/assets-mcp.md) in a private editing session to inspect media, export PBR maps or save a modified model.
 
 ## Review a mission
 

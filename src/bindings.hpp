@@ -40,7 +40,7 @@ class Bindings {
 
 public:
   void load(const std::filesystem::path &appearance);
-  void open();
+  void open(const std::string &command = {});
   bool visible() const { return visible_; }
   double look() const;
   void draw(Canvas &, const Palette &);

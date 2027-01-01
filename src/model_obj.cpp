@@ -179,14 +179,33 @@ Mesh readObj(const std::filesystem::path &file, Edit &edit) {
       }
       continue;
     }
+    if (line.rfind("# OpenBHD clip ", 0) == 0) {
+      std::istringstream in(line.substr(15));
+      require(loaded.keys.empty() && bool(in >> loaded.end >> loaded.fps) &&
+                  loaded.end >= 1 && loaded.end <= 3600 && loaded.fps >= 1 &&
+                  loaded.fps <= 60 && (in >> std::ws).eof(),
+              "Invalid animation timing");
+      continue;
+    }
     if (line.rfind("# OpenBHD key ", 0) == 0) {
       std::istringstream in(line.substr(14));
       in.imbue(std::locale::classic());
       int frame;
-      require(bool(in >> frame) && frame >= 0 && frame <= 200, "Invalid keyframe");
-      Pose pose;
-      for (auto &n : pose)
-        n = read(in);
+      require(bool(in >> frame) && frame >= 0 && frame <= loaded.end &&
+                  loaded.keys.size() < 2048,
+              "Invalid keyframe");
+      Pose pose = neutral;
+      for (int i = 0; i < 5; ++i)
+        pose[i] = read(in);
+      if (!(in >> std::ws).eof()) {
+        pose[5] = read(in);
+        pose[6] = read(in);
+        int ease;
+        require(bool(in >> ease) && ease >= 0 && ease <= 2 && (in >> std::ws).eof(),
+                "Invalid animation curve");
+        if (ease)
+          loaded.easing[frame] = ease;
+      }
       require(pose[4] >= .05 && pose[4] <= 20 &&
                   loaded.keys.emplace(frame, pose).second,
               "Invalid or duplicate keyframe");
@@ -232,12 +251,19 @@ Transform::Transform(const Edit &e, Vec origin, const Pose &p)
   double angle = pose[3] * .017453292519943295;
   c = std::cos(angle);
   s = std::sin(angle);
+  constexpr double rad = .017453292519943295;
+  cx = std::cos(pose[5] * rad);
+  sx = std::sin(pose[5] * rad);
+  cy = std::cos(pose[6] * rad);
+  sy = std::sin(pose[6] * rad);
 }
 Vec Transform::rotate(Vec v) const {
   if (edit.swapYZ)
     v = {v.x, -v.z, v.y};
   if (edit.mirror)
     v.x = -v.x;
+  v = {v.x, v.y * cx - v.z * sx, v.y * sx + v.z * cx};
+  v = {v.x * cy + v.z * sy, v.y, -v.x * sy + v.z * cy};
   return {v.x * c - v.y * s, v.x * s + v.y * c, v.z};
 }
 Vec Transform::point(Vec v) const {
@@ -255,6 +281,11 @@ Pose sample(const Edit &e, int frame) {
     return hi->second;
   auto lo = std::prev(hi);
   double t = double(frame - lo->first) / (hi->first - lo->first);
+  int curve = e.curve(frame);
+  if (curve == 2)
+    return lo->second;
+  if (curve == 1)
+    t = t * t * (3 - 2 * t);
   Pose p;
   for (size_t i = 0; i < p.size(); ++i)
     p[i] = (1 - t) * lo->second[i] + t * hi->second[i];
@@ -266,8 +297,8 @@ void writeObj(const std::filesystem::path &file, const Mesh &mesh, const Edit &e
   require(!mesh.corners.empty(), "Import an OBJ before export");
   std::ostringstream out;
   out.imbue(std::locale::classic());
-  out << std::setprecision(10)
-      << "# OpenBHD mesh. Z up. Keys at 20 frames per second.\n";
+  out << std::setprecision(10) << "# OpenBHD mesh. Z up.\n# OpenBHD clip " << edit.end
+      << ' ' << edit.fps << '\n';
   out << "# OpenBHD material";
   for (double channel : edit.material)
     out << ' ' << channel;
@@ -276,6 +307,7 @@ void writeObj(const std::filesystem::path &file, const Mesh &mesh, const Edit &e
     out << "# OpenBHD key " << frame;
     for (auto n : p)
       out << ' ' << n;
+    out << ' ' << edit.curve(frame);
     out << '\n';
   }
   Transform tr(edit, mesh.center, neutral);

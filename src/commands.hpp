@@ -1,0 +1,97 @@
+#pragma once
+#include <SDL3/SDL.h>
+#include <string>
+#include <vector>
+namespace commands {
+struct Section {
+  const char *title;
+  SDL_Keycode key;
+  std::vector<std::string> commands;
+};
+inline const Section sections[] = {
+    {"File",
+     SDLK_F,
+     {"New", "Open", "Campaign", "", "Save", "Save as", "Local history", "",
+      "Play in viewport", "Play fullscreen", "Playtest", "", "Exit"}},
+    {"Edit",
+     SDLK_E,
+     {"Undo", "Redo", "", "Copy", "Paste", "Paste at view center", "Duplicate",
+      "Delete", "Ground", "", "Find", "Command palette"}},
+    {"View",
+     SDLK_V,
+     {
+         "Top View",
+         "3D View",
+         "Focus",
+         "Wireframe",
+         "Grid",
+         "Snap",
+         "Markers",
+         "",
+         "Vehicles",
+         "Buildings",
+         "Mission markers",
+         "People",
+         "",
+         "Toggle side panel",
+         "Software",
+#ifdef OPENBHD_GL
+         "OpenGL",
+#endif
+#ifdef OPENBHD_GPU
+         "Vulkan",
+#endif
+     }},
+    {"Window",
+     SDLK_W,
+     {"Mission map",
+      "Split view",
+      "Split horizontally",
+      "Split vertically",
+      "Single view",
+      "Dual cameras",
+      "Swap cameras",
+      "Reverse panes",
+      "",
+      "Minimap",
+      "Move minimap",
+      "",
+      "Move tools to other side",
+      "Swap Grid and Show",
+      "Pop out tools",
+      "Pop out map",
+      "Pop out camera",
+      "Dock all windows",
+      "",
+      "Customize layout",
+      "Customize toolbar",
+      "Reset layout"}},
+    {"Camera",
+     SDLK_C,
+     {"Return to camera", "North up", "", "Save position 1", "Save position 2",
+      "Save position 3", "", "Recall position 1", "Recall position 2",
+      "Recall position 3"}},
+    {"Scene",
+     SDLK_S,
+     {"Map editor", "Heatmaps", "Scene tools", "Place marker", "Waypoints",
+      "Route lines", "Navigation", "", "Terrain brush", "Raise", "Lower", "Water +0.5",
+      "Water -0.5", "Undo terrain", "Redo terrain"}},
+    {"Assets",
+     SDLK_A,
+     {"Mod manager", "", "Model viewer", "New model", "Import model",
+      "Animation editor", "", "New texture", "Texture editor", "Sound editor"}},
+    {"Tools",
+     SDLK_T,
+     {"Select", "Move", "Rotate", "Height", "", "Info", "Objects", "Library", "",
+      "Validate mission", "Mission debugger", "Benchmark", "Graphics and weather",
+      "Controls"}},
+    {"Mission",
+     SDLK_M,
+     {"General information", "Events", "Areas", "Script", "Cinematics", "Dialogue", "",
+      "Solo start", "2 player starts", "3 player starts", "4 player starts"}},
+    {"Appearance",
+     SDLK_P,
+     {"Graphite", "Maritime", "Woodland", "Limestone", "Classic light", "Classic dark",
+      "", "Customize..."}},
+    {"Help", SDLK_H, {"Welcome", "Tutorials", "", "Command palette", "Controls"}}};
+} // namespace commands

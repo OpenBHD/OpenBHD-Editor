@@ -49,6 +49,8 @@ void Editor::draw(Canvas &canvas) {
   side = std::clamp(preferredSide, 252, std::max(252, width - 540));
   view.spacing = grids[gridIndex];
   view.mapCorner = mapCorner;
+  if(atlas.visible())return atlas.draw(*this);
+  if(routeEditor.visible())return routeEditor.draw(*this);
   if(navigation.visible())return navigation.draw(canvas,p,view,doc);
   if (cinema.visible())
     return cinema.draw(canvas, p, view, doc);
@@ -97,9 +99,9 @@ void Editor::draw(Canvas &canvas) {
     rect(panelOrigin(), bar, side - 4, bottom - bar, p.panel);
   int x = menuBar();
   if (width - x > 320) {
-    button(x + 8, 2, 196, 23, "Find command   " + bindings.label("Find command"),
-           "Find command");
-    x += 212;
+    button(x + 8, 2, 216, 23, "Command palette   " + bindings.label("Command palette"),
+           "Command palette");
+    x += 232;
   }
   const string heading =
       (liveMcp ? string("MCP active    ") : string()) + source + (dirty() ? " *" : "");
@@ -231,9 +233,9 @@ void Editor::toolbar() {
                   (s == "Top View" && view.top) || (s == "3D View" && !view.top) ||
                   (s == "Wireframe" && view.wire) || (s == "Markers" && view.markers) ||
                   (s == "Minimap" && view.minimap) || (s == "Grid" && view.grid) ||
-                  (s == "Snap" && snap) || (s == "Split view" && view.split);
+                  (s == "Dual cameras" && view.split && view.dual) || (s == "Route lines" && view.routeLines) || (s == "Snap" && snap) || (s == "Split view" && view.split);
     bool independent = s == "Open" || s == "Campaign" || s == "Controls" ||
-                       s == "New model" || s == "Import model" || s == "Find command" ||
+                       s == "New model" || s == "Import model" || s == "Command palette" || s == "New texture" || s == "Animation editor" ||
                        s == "Sound editor" || s == "Texture editor" || s == "Tutorials";
     bool enabled = independent ||
                    (loaded() && (s != "Undo" || doc.canUndo()) &&

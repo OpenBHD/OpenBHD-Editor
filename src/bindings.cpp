@@ -1,4 +1,5 @@
 #include "bindings.hpp"
+#include "commands.hpp"
 #include "atomic.hpp"
 #include "icons.hpp"
 #include "interface.hpp"
@@ -9,65 +10,75 @@ namespace {
 constexpr double rates[] = {.25, .5, .75, 1., 1.25, 1.5, 2., 3., 4.};
 bool supported(SDL_Keycode key) {
   return (key >= SDLK_A && key <= SDLK_Z) || (key >= SDLK_0 && key <= SDLK_9) ||
-         (key >= SDLK_F1 && key <= SDLK_F10) ||
-         (key >= SDLK_HOME && key <= SDLK_UP) || key == SDLK_DELETE ||
-         key == SDLK_MINUS || key == SDLK_EQUALS || key == SDLK_COMMA ||
-         key == SDLK_PERIOD;
+         (key >= SDLK_F1 && key <= SDLK_F12) || (key >= SDLK_HOME && key <= SDLK_UP) ||
+         key == SDLK_DELETE || key == SDLK_MINUS || key == SDLK_EQUALS ||
+         key == SDLK_COMMA || key == SDLK_PERIOD;
 }
 } // namespace
-const std::vector<Bindings::Item> Bindings::items = {
-    {"Forward", {SDLK_W}, true},
-    {"Back", {SDLK_S}, true},
-    {"Left", {SDLK_A}, true},
-    {"Right", {SDLK_D}, true},
-    {"Descend", {SDLK_Q}, true},
-    {"Climb", {SDLK_E}, true},
-    {"Open", {SDLK_O, true}},
-    {"Save", {SDLK_S, true}},
-    {"Save as", {SDLK_S, true, true}},
-    {"Undo", {SDLK_Z, true}},
-    {"Redo", {SDLK_Y, true}},
-    {"Duplicate", {SDLK_D, true}},
-    {"Copy", {SDLK_C, true}},
-    {"Paste", {SDLK_V, true}},
-    {"Paste at view center", {SDLK_V, true, true}},
-    {"Find command", {SDLK_K, true}},
-    {"Find", {SDLK_F, true}},
-    {"Delete", {SDLK_DELETE}},
-    {"Ground", {}},
-    {"Focus", {SDLK_F}},
-    {"Top View", {}},
-    {"3D View", {}},
-    {"Wireframe", {}},
-    {"Grid", {SDLK_G}},
-    {"Snap", {}},
-    {"Select", {}},
-    {"Move", {}},
-    {"Rotate", {}},
-    {"Height", {}},
-    {"Library", {}},
-    {"Events", {}},
-    {"Script", {SDLK_E, true}},
-    {"Playtest", {SDLK_F5}},
-    {"Play in viewport", {SDLK_F7}},
-    {"Play fullscreen", {SDLK_F7, false, true}},
-    {"Campaign", {}},
-    {"Mission map", {}},
-    {"Minimap", {}},
-    {"Split view", {}},
-    {"Return to camera", {}},
-    {"Save position 1", {SDLK_1, true}},
-    {"Save position 2", {SDLK_2, true}},
-    {"Save position 3", {SDLK_3, true}},
-    {"Recall position 1", {SDLK_1}},
-    {"Recall position 2", {SDLK_2}},
-    {"Recall position 3", {SDLK_3}},
-    {"Model viewer", {}},
-    {"Sound editor", {}},
-    {"Texture editor", {}},
-    {"Benchmark", {}},
-    {"Controls", {}},
-    {"Exit", {SDLK_Q, true}}};
+const std::vector<Bindings::Item> Bindings::items = [] {
+  std::vector<Item> entries = {{"Forward", {SDLK_W}, true},
+                               {"Back", {SDLK_S}, true},
+                               {"Left", {SDLK_A}, true},
+                               {"Right", {SDLK_D}, true},
+                               {"Descend", {SDLK_Q}, true},
+                               {"Climb", {SDLK_E}, true},
+                               {"Open", {SDLK_O, true}},
+                               {"Save", {SDLK_S, true}},
+                               {"Save as", {SDLK_S, true, true}},
+                               {"Undo", {SDLK_Z, true}},
+                               {"Redo", {SDLK_Y, true}},
+                               {"Duplicate", {SDLK_D, true}},
+                               {"Copy", {SDLK_C, true}},
+                               {"Paste", {SDLK_V, true}},
+                               {"Paste at view center", {SDLK_V, true, true}},
+                               {"Command palette", {SDLK_K, true}},
+                               {"Find", {SDLK_F, true}},
+                               {"Delete", {SDLK_DELETE}},
+                               {"Ground", {}},
+                               {"Focus", {SDLK_F}},
+                               {"Top View", {}},
+                               {"3D View", {}},
+                               {"Wireframe", {}},
+                               {"Grid", {SDLK_G}},
+                               {"Snap", {}},
+                               {"Select", {}},
+                               {"Move", {}},
+                               {"Rotate", {}},
+                               {"Height", {}},
+                               {"Library", {}},
+                               {"Events", {}},
+                               {"Script", {SDLK_E, true}},
+                               {"Playtest", {SDLK_F5}},
+                               {"Play in viewport", {SDLK_F7}},
+                               {"Play fullscreen", {SDLK_F7, false, true}},
+                               {"Campaign", {}},
+                               {"Mission map", {}},
+                               {"Minimap", {}},
+                               {"Split view", {}},
+                               {"Return to camera", {}},
+                               {"Save position 1", {SDLK_1, true}},
+                               {"Save position 2", {SDLK_2, true}},
+                               {"Save position 3", {SDLK_3, true}},
+                               {"Recall position 1", {SDLK_1}},
+                               {"Recall position 2", {SDLK_2}},
+                               {"Recall position 3", {SDLK_3}},
+                               {"Model viewer", {}},
+                               {"Sound editor", {}},
+                               {"Texture editor", {}},
+                               {"Benchmark", {}},
+                               {"Controls", {}},
+                               {"Exit", {SDLK_Q, true}}};
+  for (const auto &section : commands::sections) {
+    for (const auto &name : section.commands) {
+      if (name.empty() || name == "Exit")
+        continue;
+      if (std::none_of(entries.begin(), entries.end(),
+                       [&](auto &item) { return item.name == name; }))
+        entries.insert(entries.end() - 1, Item{name, {}});
+    }
+  }
+  return entries;
+}();
 
 Bindings::Config::Config() {
   for (auto &item : items)
@@ -88,8 +99,8 @@ std::string Bindings::Config::conflict() const {
       auto b = keys[j];
       if (a.key == b.key && a.ctrl == b.ctrl &&
           (a.shift == b.shift || items[i].movement || items[j].movement))
-        return a.text() + " conflicts with " + items[j].name + " and " +
-               items[i].name + ".";
+        return a.text() + " conflicts with " + items[j].name + " and " + items[i].name +
+               ".";
     }
   }
   return {};
@@ -116,8 +127,8 @@ void Bindings::load(const std::filesystem::path &appearance) {
   std::ifstream stream(file);
   Config next;
   string tag;
-  if (!(stream >> tag >> next.fly >> next.look) || tag != "keys1" ||
-      next.fly < 0 || next.fly >= int(std::size(rates)) || next.look < 0 ||
+  if (!(stream >> tag >> next.fly >> next.look) || tag != "keys1" || next.fly < 0 ||
+      next.fly >= int(std::size(rates)) || next.look < 0 ||
       next.look >= int(std::size(rates)))
     return;
   std::vector<bool> seen(items.size());
@@ -126,6 +137,8 @@ void Bindings::load(const std::filesystem::path &appearance) {
     if (!(stream >> std::quoted(tag) >> a.key >> a.ctrl >> a.shift) ||
         (a.key ? !supported(a.key) : a.ctrl || a.shift))
       return;
+    if (tag == "Find command")
+      tag = "Command palette";
     for (size_t i = 0; i < items.size(); ++i)
       if (items[i].name == tag) {
         if (seen[i] || (items[i].movement && (!a.key || a.ctrl || a.shift)))
@@ -178,8 +191,7 @@ std::string Bindings::command(const SDL_KeyboardEvent &key, View &view,
       view.y = y + (view.y - y) * scale;
       view.z = z + (view.z - z) * scale;
       if (view.top)
-        view.distance =
-            std::clamp(dist + (view.distance - dist) * scale, 3., 500.);
+        view.distance = std::clamp(dist + (view.distance - dist) * scale, 3., 500.);
       return {};
     }
     if (a.shift == shift && !key.repeat)
@@ -187,11 +199,16 @@ std::string Bindings::command(const SDL_KeyboardEvent &key, View &view,
   }
   return {};
 }
-void Bindings::open() {
+void Bindings::open(const std::string &command) {
   draft = current;
   visible_ = true;
   capture = -1;
   selected = scroll = 0;
+  for (size_t i = 0; i < items.size(); ++i)
+    if (items[i].name == command) {
+      selected = int(i);
+      break;
+    }
   hits.clear();
   message.clear();
 }
@@ -228,14 +245,12 @@ enum Button {
 }
 void Bindings::draw(Canvas &c, const Palette &p) {
   hits.clear();
-  const int w = 680, h = std::min(734, c.h - 30), x = (c.w - w) / 2,
-            y = (c.h - h) / 2;
+  const int w = 680, h = std::min(734, c.h - 30), x = (c.w - w) / 2, y = (c.h - h) / 2;
   const int bottom = y + h;
   auto rect = [&](int a, int b, int width, int height, uint32_t color) {
     for (int j = std::max(b, 0); j < std::min(b + height, c.h); ++j)
       std::fill(c.pixels.begin() + j * c.w + std::clamp(a, 0, c.w),
-                c.pixels.begin() + j * c.w + std::clamp(a + width, 0, c.w),
-                color);
+                c.pixels.begin() + j * c.w + std::clamp(a + width, 0, c.w), color);
   };
   auto button = [&](int left, int top, int width, string text, int id,
                     bool active = false, bool enabled = true) {
@@ -260,8 +275,7 @@ void Bindings::draw(Canvas &c, const Palette &p) {
     button(left + 155, y + 47, 26, "-", down, false, value > 0);
     string text = to_string(int(rates[value] * 100)) + "%";
     c.text(left + 214 - c.width(text) / 2, y + 51, text, p.text);
-    button(left + 247, y + 47, 26, "+", up, false,
-           value + 1 < int(std::size(rates)));
+    button(left + 247, y + 47, 26, "+", up, false, value + 1 < int(std::size(rates)));
   };
   rate(x + 16, draft.fly, "Fly speed", Slower, Faster);
   rate(x + 352, draft.look, "Look sensitivity", Less, More);
@@ -311,15 +325,13 @@ void Bindings::event(const SDL_Event &e) {
   if (e.type == SDL_EVENT_MOUSE_WHEEL) {
     int delta = int(-e.wheel.y * 3);
     int before = scroll;
-    scroll =
-        std::clamp(scroll + delta, 0, std::max(0, int(items.size()) - rows));
+    scroll = std::clamp(scroll + delta, 0, std::max(0, int(items.size()) - rows));
     selected += scroll - before;
     capture = -1;
     message.clear();
     return;
   }
-  if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
-      e.button.button == SDL_BUTTON_LEFT) {
+  if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
     int oldCapture = capture;
     capture = -1;
     message.clear();

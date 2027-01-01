@@ -1,5 +1,7 @@
 #pragma once
 #include "areas.hpp"
+#include "atlas.hpp"
+#include "routes_ui.hpp"
 #include "debugger.hpp"
 #include "versions.hpp"
 #include "mod_manager.hpp"
@@ -54,6 +56,15 @@ struct Editor : App {
   editor::Document doc;
   std::unique_ptr<editor::Document> templates;
   bool liveMcp = false;
+  Atlas atlas;
+  RoutesUI routeEditor;
+  void newTexture(const std::string &) override;
+  fs::path windowSettings() const override {
+    if (liveMcp || prefs.empty()) return {};
+    return prefs.parent_path() / (string("windows-") + SDL_GetCurrentVideoDriver() + ".txt");
+  }
+  bool canRestoreWindows() const override {return loaded() && !liveMcp;}
+  void restoreWindow(PaneKind) override;
   size_t generation = 0;
   Paint paint;
   SceneTools sceneTools;
@@ -133,6 +144,8 @@ struct Editor : App {
   bool eventPanel = false, findPanel = false;
   string term;
   int match = 0;
+  std::vector<string> recentCommands;
+  void runMatch(int);
   std::vector<string> matches;
   void filterCommands();
   void drawFind();

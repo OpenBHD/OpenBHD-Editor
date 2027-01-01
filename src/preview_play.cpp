@@ -62,7 +62,7 @@ void PlaySession::release() {
 }
 void PlaySession::open(Editor &editor, bool fullscreen) {
   startAt(editor, 1);
-  closeAuxiliary();
+  suspendAuxiliary();
   screen(fullscreen);
 }
 void PlaySession::close() {

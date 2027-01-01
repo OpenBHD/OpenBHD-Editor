@@ -153,6 +153,8 @@ void View::setDetail(const std::vector<uint8_t>& pixels,int size,double mean,dou
     cached=false;
 }
 
+#include "routes_ui_lines.inl"
+
 int View::pick(int px, int py) const {
     if (inMap(px, py))
         return -1;
@@ -220,10 +222,10 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
     if (!w || !h)
         return;
     const auto &objects = doc.objects();
-    auto pose = [](const editor::Object &o) {
-        return Geometry{o.x, o.y, o.z, o.type, o.heading, o.partition,o.pitch};
+    auto pose = [&](const editor::Object &o) {
+        return Geometry{o.x, o.y, o.z, o.type, o.heading, o.partition,o.pitch,o.route,o.waypoint,doc.routeClosed(o.route)};
     };
-    std::array<double, 17> state{double(spacing), x,
+    std::array<double, 18> state{double(spacing), x,
                                  y,
                                  z,
                                  top ? 0. : yaw,
@@ -238,7 +240,7 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
                                  double(show[0]),
                                  double(show[1]),
                                  double(show[2]),
-                                 double(show[3])};
+                                 double(show[3]),double(routeLines)};
     // The depth buffer is no longer needed after marker visibility is resolved.
     // Reuse its storage for the last clean image, before overlays and menus.
     static_assert(sizeof(float) == sizeof(Color));
@@ -585,6 +587,14 @@ void View::render(Canvas &out, int l, int t, int width, int height, const editor
     // The software and GPU paths now share linear camera depth and object IDs.
     if (!top && atmosphere)
         (*atmosphere)(out, *this, m.v - m.f * m.t / std::max(.001, m.l), m.f);
+    if (routeLines && markers && show[2])
+        drawRoutes(doc,selected,top,w,h,[&](const editor::Object &o,RoutePoint &pt){
+            auto p=m.camera(o.x-x,o.y-y,o.z-z);
+            if(!top&&(p.d<=.1||p.d>300))return false;
+            p=project(p);
+            pt={p.x,p.y};
+            return true;
+        },[&](int u,int v,Color c){pixel(u,v)=c;});
     auto marker = [&](int index) {
         const auto &o = objects[index];
         if (!show[o.partition])
@@ -698,6 +708,7 @@ void View::draw(Canvas &out, int l, int t, int width, int height, const editor::
         aux.spacing = spacing;
         aux.wire = wire;
         aux.markers = markers;
+        aux.routeLines = routeLines;
         std::copy_n(show, 4, aux.show);
         pane(aux, !reverse);
         for(int j=std::max(0,horizontal?t+first:t);j<std::min(out.h,t+(horizontal?first+3:height));++j)
@@ -752,6 +763,11 @@ void View::overview(Canvas &out, const editor::Document &doc, int selected) {
         if (i > 1 && j > 1 && i < mapSize - 2 && j < mapSize - 2)
             pixel(i, j) = c;
     };
+    if (routeLines && markers && show[2])
+        drawRoutes(doc,selected,true,mapSize,mapSize,[&](const editor::Object &o,RoutePoint &pt){
+            pt={center+(o.x-x)/mapScale,center-(o.y-y)/mapScale};
+            return true;
+        },dot);
     auto mark = [&](int index) {
         const auto &o = doc.objects()[index];
         if (!show[o.partition] || (!markers && selected != index))

@@ -18,7 +18,7 @@ Names use 1 to 48 ASCII letters, digits, underscores or hyphens. For an input fi
 
 ## Inspect and preview
 
-Call `asset_inspect` with `{"source":"tower.obj","face":0,"frame":10}` to inspect one triangle and the interpolated pose. Both indices are optional. The response includes triangle count, UV availability, bounds, material and rigid keys. Pose values are X, Y, Z in metres, yaw in degrees and uniform scale. FBX import requires an Assimp build and reads static geometry.
+Call `asset_inspect` with `{"source":"tower.obj","face":0,"frame":10}` to inspect one triangle and the interpolated pose. Both indices are optional. The response includes triangle count, UV availability, bounds, material and 16 rigid keys by default. Pass the returned `next` as `offset` and use `limit` up to 64. Pose values are X, Y, Z in metres, yaw in degrees and uniform scale. FBX import requires an Assimp build and reads static geometry.
 
 Call `asset_capture` with `{"source":"tower.obj"}` for a PNG of the model viewer. This tool also previews BMP and TGA textures and displays the waveform of a 16-bit PCM WAV without playing it. It requires SDL 3.4 or newer.
 
@@ -43,8 +43,12 @@ The editor writes `gate01/model.obj` in the workspace. Inspect the result with `
 - Each request can reverse, erase, subdivide or extrude one triangle. Inspect the new face numbering before the next edit.
 - Optional transforms include `center`, `mirror`, `swapYZ`, `flip` and `scale`.
 - Material values are linear red, green, blue, roughness and metalness from zero to one.
-- Frames run from 0 to 200 at 20 per second. Supplying `keys` replaces the entire track. An empty list removes it.
+- Defaults are `end` 200 and `fps` 20. Set `end` from 1 to 3600 and `fps` from 1 to 60. Keys accept `rotateX`, `rotateY`, `yaw` in degrees and a `curve` of `linear`, `smooth` or `hold`. The sampled X and Y rotations appear beside the original five-value pose. Supplying `keys` replaces the entire track. An empty list removes it.
 - OBJ comments carry OpenBHD materials and rigid keys. Other programs may drop them. Export does not install models in the game.
+
+## Generate PBR maps
+
+Call `asset_material` with `{"source":"metal.tga","name":"sheet","metalness":95,"roughness":30,"relief":3}`. A new folder contains [six TGA maps](media.md#generate-material-maps). Use `heightSource` 0 for luminance, 1 through 3 for RGB or 4 for alpha. Set `metalMask` to 0 for uniform metalness, 1 for height or 2 for inverse height. Optional flags are `directX`, `tile` and `invert`. The contrast range is minus 100 to 100.
 
 ## Test
 

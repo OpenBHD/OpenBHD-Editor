@@ -34,7 +34,7 @@ constexpr const char *extra[] = {"Playtest", "Play fullscreen", "Mod manager", "
                                  "Paste",
                                  "Duplicate",
                                  "Delete",
-                                 "Find command",
+                                 "Command palette",
                                  "Grid",
                                  "Snap",
                                  "Split view",
@@ -60,7 +60,9 @@ constexpr const char *extra[] = {"Playtest", "Play fullscreen", "Mod manager", "
                                  "Sound editor",
                                  "Texture editor",
                                  "Controls",
-                                 "Tutorials"};
+                                 "Tutorials", "Map editor", "Heatmaps", "Waypoints",
+                                 "Route lines", "Animation editor", "New texture", "Pop out tools",
+                                 "Dual cameras", "Swap cameras", "Customize layout"};
 } // namespace
 Toolbar::Config::Config() {
   for (auto s : defaults)
@@ -94,6 +96,7 @@ void Toolbar::load(const fs::path &settings) {
     if (line.size() < 3 || (line[0] != '+' && line[0] != '-') || line[1] != ' ')
       return;
     auto name = line.substr(2);
+    if(name=="Find command")name="Command palette";
     if (!names.insert(name).second)
       return;
     auto found = std::find_if(saved.items.begin(), saved.items.end(),

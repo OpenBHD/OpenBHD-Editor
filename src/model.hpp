@@ -13,8 +13,6 @@ class Document;
 class ModelViewer {
   std::shared_ptr<const SceneData> scene;
   std::string name;
-  int type = 0, selected = 0, width = 0, height = 0;
-  bool wire = false, flat = false, solo = false, texture = false;
   double yaw = 35, pitch = 20, zoom = 1;
   double cx = 0, cy = 0, cz = 0, extent = 1;
   std::vector<int> tiles;
@@ -29,7 +27,6 @@ class ModelViewer {
     uint32_t sample(double, double) const;
   };
   std::array<Map, 4> maps;
-  bool hasMaps = false;
   void previewMap(const std::filesystem::path &);
   model::Mesh imported;
   const model::Mesh &geometry() const {
@@ -38,14 +35,15 @@ class ModelViewer {
   std::vector<std::filesystem::path> library;
   size_t index = 0;
   std::vector<int> faces;
-  int tab = 0, face = -1;
   void browse(int);
   void changeMesh(model::Operation);
   model::Edit edit;
   std::vector<model::Edit> undo, redo;
   uint64_t serial = 0, saved = 0;
-  int frame = 0;
-  bool running = false;
+  model::Pose clipboard = model::neutral;
+  void clipCommand(int);
+  std::string number;
+  bool numberEvent(const SDL_Event &);
   std::string status;
   void author(Canvas &, const Palette &);
   void importedMesh(Canvas &, int, int, int, int, uint32_t);
@@ -54,6 +52,15 @@ class ModelViewer {
     int code;
   };
   std::vector<Button> buttons;
+  int type = 0, selected = 0, width = 0, height = 0;
+  int tab = 0, face = -1;
+  int frame = 0, subframe = 0;
+  int clipboardEase = 0;
+  int field = -1;
+  bool wire = false, flat = false, solo = false, texture = false;
+  bool hasMaps = false;
+  bool copied = false;
+  bool running = false;
   bool scrub = false;
   void modify(int);
   void authorEvent(const SDL_Event &);
@@ -65,6 +72,7 @@ public:
   const model::Mesh &assetMesh() const { return geometry(); }
   const model::Edit &assetEdit() const { return edit; }
   void create();
+  void animate();
   void importFile(const std::filesystem::path &);
   void importObj(const std::filesystem::path &);
   void exportObj(const std::filesystem::path &);

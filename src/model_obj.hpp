@@ -25,8 +25,8 @@ struct Mesh {
   double extent = 1;
   bool uv = false;
 };
-// Offsets in metres, yaw in degrees, uniform scale.
-using Pose = std::array<double, 5>;
+// Offsets in metres, yaw in degrees, uniform scale, X and Y rotations in degrees.
+using Pose = std::array<double, 7>;
 constexpr Pose neutral{0, 0, 0, 0, 1};
 using Material = std::array<double, 5>; // Linear RGB, roughness, metalness.
 enum Operation { Cube, Plane, Cylinder, Sphere, Extrude, Subdivide, Erase, Reverse };
@@ -39,13 +39,22 @@ struct Edit {
   double scale = 1;
   bool mirror = false, swapYZ = false, flip = false, center = false;
   std::map<int, Pose> keys;
+  std::map<int, int> easing;
+  int end = 200, fps = 20;
+  int curve(int frame) const {
+    auto it = keys.upper_bound(frame);
+    if (it == keys.begin())
+      return 0;
+    auto found = easing.find(std::prev(it)->first);
+    return found == easing.end() ? 0 : found->second;
+  }
   uint64_t revision = 0;
 };
 struct Transform {
   Edit const &edit;
   Vec center;
   Pose pose;
-  double c, s;
+  double c, s, cx, sx, cy, sy;
   Transform(const Edit &, Vec, const Pose &);
   Vec rotate(Vec) const;
   Vec point(Vec) const;

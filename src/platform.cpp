@@ -1,4 +1,5 @@
 #include "desktop.hpp"
+#include "window_memory.hpp"
 #ifdef OPENBHD_GL
 #include "glscene.hpp"
 #endif
@@ -22,15 +23,21 @@ enum class Action {
   DropModel,
   Audio,
   Texture,
+  NewTexture,
   ImportObj,
   ExportObj,
   CloseModel
 };
 SDL_Window *window = nullptr;
-SDL_Window *aux = nullptr;
-std::unique_ptr<AuxiliaryPane> pane;
-Canvas auxFrame;
-bool auxPainting = false;
+struct Secondary {
+  SDL_Window *window = nullptr;
+  std::unique_ptr<AuxiliaryPane> pane;
+  Canvas frame;
+  bool paint = false;
+};
+std::array<Secondary, 3> children;
+windows::Memory placement;
+bool restorePending = false;
 Action pending = Action::None, resume = Action::None;
 std::string drop;
 bool running = false, painting = true;
@@ -56,11 +63,15 @@ void dialog(Action a) {
                                     image = {"Textures", "bmp;tga"};
   static const SDL_DialogFileFilter obj = {"Wavefront OBJ", "obj"};
 #ifdef OPENBHD_ASSIMP
-  static const SDL_DialogFileFilter models = {"3D models", "obj;fbx;stl;ply;3ds;dae;gltf;glb"};
+  static const SDL_DialogFileFilter models = {"3D models",
+                                              "obj;fbx;stl;ply;3ds;dae;gltf;glb"};
 #else
   static const auto &models = obj;
 #endif
-  if (a == Action::ImportObj)
+  static const SDL_DialogFileFilter tga = {"Targa texture", "tga"};
+  if (a == Action::NewTexture)
+    SDL_ShowSaveFileDialog(selected, nullptr, window, &tga, 1, nullptr);
+  else if (a == Action::ImportObj)
     SDL_ShowOpenFileDialog(selected, nullptr, window, &models, 1, nullptr, false);
   else if (a == Action::ExportObj)
     SDL_ShowSaveFileDialog(selected, nullptr, window, &obj, 1, nullptr);
@@ -156,20 +167,30 @@ void dispatch(SDL_Event &e) {
   bool repaint = e.type != SDL_EVENT_WINDOW_OCCLUDED &&
                  (e.type != SDL_EVENT_MOUSE_MOTION || e.motion.state);
   if (id && id != SDL_GetWindowID(window)) {
-    if (!aux || id != SDL_GetWindowID(aux))
-      return;
-    if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED ||
-        (e.type == SDL_EVENT_KEY_DOWN &&
-         ((e.key.key == SDLK_ESCAPE && !pane->editing()) ||
-          (e.key.key == SDLK_W && (e.key.mod & SDL_KMOD_CTRL))))) {
-      closeAuxiliary();
-      return;
+    for (size_t i = 0; i < children.size(); ++i) {
+      auto &child = children[i];
+      if (!child.window || id != SDL_GetWindowID(child.window))
+        continue;
+      if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED ||
+          (e.type == SDL_EVENT_KEY_DOWN &&
+           ((e.key.key == SDLK_ESCAPE && !child.pane->editing()) ||
+            (e.key.key == SDLK_W && (e.key.mod & SDL_KMOD_CTRL))))) {
+        closeAuxiliary(PaneKind(i));
+        return;
+      }
+      if (e.type == SDL_EVENT_WINDOW_MOVED || e.type == SDL_EVENT_WINDOW_RESIZED ||
+          e.type == SDL_EVENT_WINDOW_MAXIMIZED || e.type == SDL_EVENT_WINDOW_RESTORED)
+        placement.slots[i + 1].observe(child.window);
+      if (pending == Action::None)
+        child.pane->event(e);
+      child.paint |= repaint;
+      break;
     }
-    if (pending == Action::None)
-      pane->event(e);
-    auxPainting |= repaint;
     return;
   }
+  if (e.type == SDL_EVENT_WINDOW_MOVED || e.type == SDL_EVENT_WINDOW_RESIZED ||
+      e.type == SDL_EVENT_WINDOW_MAXIMIZED || e.type == SDL_EVENT_WINDOW_RESTORED)
+    placement.slots[0].observe(window);
   painting |= repaint;
   if (e.type == resultEvent) {
     std::unique_ptr<char, decltype(&SDL_free)> path(static_cast<char *>(e.user.data1),
@@ -180,7 +201,9 @@ void dispatch(SDL_Event &e) {
       showError("File dialog unavailable. Check your desktop portal.");
     if (!path)
       return;
-    if (operation == Action::ExportObj || operation == Action::ImportObj) {
+    if (operation == Action::NewTexture)
+      editor->newTexture(path.get());
+    else if (operation == Action::ExportObj || operation == Action::ImportObj) {
       editor->modelFile(path.get(), operation == Action::ExportObj);
       if (after != Action::None)
         guard(after);
@@ -248,42 +271,68 @@ bool playMouse(bool enabled) {
 bool playFullscreen(bool enabled) {
   return window && SDL_SetWindowFullscreen(window, enabled);
 }
-bool auxiliaryOpen() { return aux != nullptr; }
+bool auxiliaryOpen() {
+  return std::any_of(children.begin(), children.end(),
+                     [](auto &child) { return child.window; });
+}
+bool auxiliaryOpen(PaneKind kind) {
+  return children.at(size_t(kind)).window != nullptr;
+}
 void openAuxiliary(const std::string &title, std::unique_ptr<AuxiliaryPane> next) {
   if (!window || !next)
     throw std::runtime_error("Editor window unavailable");
+  const size_t index = size_t(next->kind());
+  auto &child = children.at(index);
+  auto &settings = placement.slots[index + 1];
   const bool tools = next->inspector();
-  if (aux && pane->inspector() != tools)
-    closeAuxiliary();
-  if (!aux) {
-    aux = SDL_CreateWindow(title.c_str(), tools ? 306 : 960, tools ? 680 : 640,
-                           SDL_WINDOW_RESIZABLE);
-    check(aux != nullptr);
-    SDL_SetWindowMinimumSize(aux, tools ? 252 : 480, tools ? 570 : 320);
+  if (!child.window) {
+    auto w = SDL_CreateWindow(title.c_str(), tools ? 306 : 960, tools ? 680 : 640,
+                              SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
+    check(w != nullptr);
+    child.window = w;
+    SDL_SetWindowMinimumSize(w, tools ? 252 : 480, tools ? 570 : 320);
     if (tools) {
-      SDL_SetWindowMaximumSize(aux, 500, 4096);
-      SDL_StartTextInput(aux);
+      SDL_SetWindowMaximumSize(w, 500, 4096);
+      SDL_StartTextInput(w);
     }
+    desktop::icon(w);
+    settings.restore(w, tools ? 252 : 480, tools ? 570 : 320, tools ? 500 : 16384);
+    child.pane = std::move(next);
   } else {
-    SDL_SetWindowTitle(aux, title.c_str());
-    if (SDL_GetWindowFlags(aux) & SDL_WINDOW_MINIMIZED)
-      SDL_RestoreWindow(aux);
-    SDL_RaiseWindow(aux);
+    if (SDL_GetWindowFlags(child.window) & SDL_WINDOW_MINIMIZED)
+      SDL_RestoreWindow(child.window);
+    SDL_RaiseWindow(child.window);
   }
-  pane = std::move(next);
-  auxPainting = painting = true;
+  settings.open = true;
+  child.paint = painting = true;
+}
+void closeAuxiliary(PaneKind kind) {
+  auto i = size_t(kind);
+  auto &child = children.at(i);
+  auto &settings = placement.slots[i + 1];
+  settings.open = false;
+  if (!child.window)
+    return;
+  settings.observe(child.window);
+  if (SDL_TextInputActive(child.window))
+    SDL_StopTextInput(child.window);
+  SDL_DestroyWindow(child.window);
+  child = {};
+  painting = true;
 }
 void closeAuxiliary() {
-  if (aux) {
-    if (SDL_TextInputActive(aux))
-      SDL_StopTextInput(aux);
-    SDL_DestroyWindow(aux);
+  for (size_t i = 0; i < children.size(); ++i)
+    closeAuxiliary(PaneKind(i));
+  restorePending = false;
+}
+void suspendAuxiliary() {
+  for (size_t i = 0; i < children.size(); ++i) {
+    if (!children[i].window)
+      continue;
+    closeAuxiliary(PaneKind(i));
+    placement.slots[i + 1].open = true;
   }
-  aux = nullptr;
-  pane.reset();
-  auxFrame = {};
-  auxPainting = false;
-  painting = true;
+  restorePending = true;
 }
 int unsaved(const char *message) {
   const SDL_MessageBoxButtonData buttons[] = {
@@ -305,6 +354,10 @@ void requestModel(bool exporting) {
     dialog(Action::ExportObj);
   else
     guard(Action::ImportObj);
+}
+void requestNewTexture() {
+  if (pending == Action::None)
+    dialog(Action::NewTexture);
 }
 void requestMedia(bool audio) {
   if (pending == Action::None)
@@ -331,18 +384,26 @@ int run(App &app, const std::string &title, EventPump *pump) {
   try {
     SDL_SetAppMetadata("OpenBHD Editor", "0.1", "org.openbhd.Editor");
     check(SDL_Init(SDL_INIT_VIDEO));
-    window = SDL_CreateWindow(title.c_str(), 1440, 900, SDL_WINDOW_RESIZABLE);
+    placement.load(app.windowSettings());
+    restorePending = true;
+    window = SDL_CreateWindow(title.c_str(), 1440, 900,
+                              SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
     check(window != nullptr);
-    desktop::attach(window);
     SDL_SetWindowMinimumSize(window, 960, 640);
-    SDL_SetWindowHitTest(window, [](SDL_Window *w,const SDL_Point *point,void*) SDLCALL {
-      int width=0,height=0;
-      SDL_GetWindowSize(w,&width,&height);
-      if(!(SDL_GetWindowFlags(w)&(SDL_WINDOW_MAXIMIZED|SDL_WINDOW_FULLSCREEN)) &&
-         width-point->x<=19 && height-point->y<=19)
-        return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
-      return SDL_HITTEST_NORMAL;
-    },nullptr);
+    placement.slots[0].restore(window, 960, 640, 16384);
+    desktop::attach(window);
+    SDL_SetWindowHitTest(
+        window,
+        [](SDL_Window *w, const SDL_Point *point, void *) SDLCALL {
+          int width = 0, height = 0;
+          SDL_GetWindowSize(w, &width, &height);
+          if (!(SDL_GetWindowFlags(w) &
+                (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN)) &&
+              width - point->x <= 19 && height - point->y <= 19)
+            return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+          return SDL_HITTEST_NORMAL;
+        },
+        nullptr);
     resultEvent = SDL_RegisterEvents(1);
     check(resultEvent != 0);
     editor = &app;
@@ -368,17 +429,34 @@ int run(App &app, const std::string &title, EventPump *pump) {
         nextFrame = 0;
       if (painting) {
         painting = false;
+        if (restorePending && app.canRestoreWindows() && !app.testing()) {
+          restorePending = false;
+          for (size_t i = 0; i < children.size(); ++i) {
+            if (!placement.slots[i + 1].open || children[i].window)
+              continue;
+            try {
+              app.restoreWindow(PaneKind(i));
+            } catch (const std::exception &ex) {
+              closeAuxiliary(PaneKind(i));
+              SDL_Log("%s", ex.what());
+            }
+          }
+        }
         draw(window, frame, app);
-        auxPainting = aux != nullptr;
+        for (auto &child : children)
+          child.paint = child.window != nullptr;
         if (!running)
           break;
       }
-      if (aux && auxPainting) {
-        auxPainting = false;
+      for (size_t i = 0; i < children.size(); ++i) {
+        auto &child = children[i];
+        if (!child.window || !child.paint)
+          continue;
+        child.paint = false;
         try {
-          draw(aux, auxFrame, *pane);
+          draw(child.window, child.frame, *child.pane);
         } catch (const std::exception &ex) {
-          closeAuxiliary();
+          closeAuxiliary(PaneKind(i));
           showError(ex.what());
         }
       }
@@ -409,6 +487,13 @@ int run(App &app, const std::string &title, EventPump *pump) {
   }
   if (pump)
     pump->stop();
+  if (window) {
+    if (!app.testing())
+      placement.slots[0].observe(window);
+    suspendAuxiliary();
+    if (!exitCode)
+      placement.save();
+  }
   closeAuxiliary();
   app.finish();
   app.shutdown();

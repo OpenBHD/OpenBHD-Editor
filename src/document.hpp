@@ -98,7 +98,13 @@ class Document {
     Selection setStarts(int count, double spacing = 1.5);
     bool coop() const;
     std::size_t placeMarker(const Document &library, const Marker &, double x, double y, double z);
+    bool routeClosed(int route) const {
+        return !bytes().empty() && route > 0 && route <= 124 &&
+               !(bytes()[state.first + 176 * objects().size() + route * 136] & 1);
+    }
     bool routeLoops(int route) const;
+    void routeSettings(size_t index, int radius, bool loop);
+    void arrivalSpeed(size_t index, bool group, int target, int speed, int holdSeconds=0);
     std::string destinationEffect(std::size_t index) const;
     int areas() const;
     Record area(int index) const;

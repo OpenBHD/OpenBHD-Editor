@@ -36,6 +36,67 @@ int main(int argc, char **argv) {
     e.key.key = k;
     t.event(e);
   };
+  t.create(root / "fresh", 64);
+  assert(!fs::exists(root / "fresh.tga") && t.dirty());
+  t.draw(c, colors[0]);
+  click(50, 386);
+  t.draw(c, colors[0]);
+  click(68, 559);
+  t.save();
+  auto baseTexture = readFile(root / "fresh.tga");
+  assert(baseTexture.size() == 18 + 128 * 128 * 4 && baseTexture[18] == 0x49 &&
+         baseTexture[21] == 255);
+  click(689, 16);
+  click(173, 576);
+  click(372, 20);
+  t.draw(c, colors[0]);
+  click(40, 481);
+  auto folder = root / "fresh-pbr1";
+  auto metal = readFile(folder / "metalness.tga"), orm = readFile(folder / "orm.tga");
+  assert(metal.at(18) == 13 && orm.at(18) == 13 && orm.at(20) == 255);
+  assert(orm.at(19) == readFile(folder / "roughness.tga").at(18));
+  assert(readFile(folder / "albedo.tga").at(18) == 0x49);
+  assert(readFile(folder / "height.tga").at(18) > 0);
+  // Manual channel strokes must survive color changes without altering albedo.
+  click(804, 16); // Roughness
+  click(491, 16); // Brush
+  click(18, 126); // zero
+  click(584, 325);
+  t.draw(c, colors[0]);
+  assert(t.dirty() && c.pixels[325 * c.w + 584] == 0);
+  key(SDLK_Z);
+  assert(!t.dirty());
+  key(SDLK_Y);
+  assert(t.dirty());
+  click(382, 16);  // Metalness
+  click(171, 126); // full
+  click(584, 325);
+  click(382, 16); // Height
+  click(75, 126); // 40%
+  click(584, 325);
+  t.save();
+  assert(!t.dirty());
+  const auto second = root / "fresh-pbr2";
+  auto center = 18 + 3 * (64 * 128 + 64);
+  assert(readFile(second / "metalness.tga").at(center) == 255);
+  assert(readFile(second / "height.tga").at(center) == 102);
+  assert(readFile(second / "roughness.tga").at(center) == 0);
+  auto packed = readFile(second / "orm.tga");
+  assert(packed.at(center) == 255 && packed.at(center + 1) == 0);
+  assert(readFile(second / "albedo.tga") == readFile(folder / "albedo.tga"));
+  assert(readFile(second / "normal.tga") != readFile(folder / "normal.tga"));
+  click(136, 233); // Erase
+  click(584, 325);
+  t.save();
+  assert(readFile(root / "fresh-pbr3" / "height.tga") ==
+         readFile(folder / "height.tga"));
+  bool exists = false;
+  try {
+    t.create(root / "fresh.tga");
+  } catch (const std::runtime_error &) {
+    exists = true;
+  }
+  assert(exists && readFile(root / "fresh.tga") == baseTexture);
   for (bool bmp : {false, true}) {
     auto dir = root / (bmp ? "bmp" : "tga");
     fs::create_directory(dir);
@@ -125,11 +186,10 @@ int main(int argc, char **argv) {
     auto normal = readFile(first / "normal.tga");
     auto rough = readFile(first / "roughness.tga");
     assert(normal.size() == 18 + 7 * 7 * 3 && rough.size() == normal.size());
-    assert(normal[2] == 2 && normal[12] == 7 && normal[14] == 7 &&
-           normal[16] == 24 && normal[17] == 32);
+    assert(normal[2] == 2 && normal[12] == 7 && normal[14] == 7 && normal[16] == 24 &&
+           normal[17] == 32);
     assert(normal[23] > 128 && normal[40] < 128);
-    assert(rough[18] < rough[21] && rough[18] == rough[19] &&
-           rough[19] == rough[20]);
+    assert(rough[18] < rough[21] && rough[18] == rough[19] && rough[19] == rough[20]);
     click(38, 192);
     key(SDLK_S);
     auto second = dir / "test-pbr3";

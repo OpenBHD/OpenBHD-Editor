@@ -47,9 +47,9 @@ class View {
     int left = 0, upper = 0, w = 0, h = 0;
     std::vector<int> ids;
     std::vector<float> depth;
-    using Geometry = std::tuple<double, double, double, int, int, int,int>;
+    using Geometry = std::tuple<double, double, double, int, int, int,int,int,int,bool>;
     std::vector<Geometry> geometry;
-    std::array<double, 17> camera{};
+    std::array<double, 18> camera{};
     bool cached = false;
     int cachedBackend = -1;
     std::shared_ptr<View> other;
@@ -83,7 +83,7 @@ class View {
     int spacing = 10;
     std::function<uint32_t(int,int,uint32_t)> groundMaterial;
     bool top = false, wire = false, grid = false, markers = true;
-    bool minimap = false, split = false;
+    bool minimap = false, split = false, routeLines = true;
     int mapCorner = 0, miniSize = 180;
     bool dual = false, reverse = false;
     View &cameraAt(int px, int py) {

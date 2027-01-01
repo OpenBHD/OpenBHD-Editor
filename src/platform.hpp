@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include <cstdint>
 #include <memory>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -13,8 +14,12 @@ struct Canvas {
 };
 
 // An auxiliary window owns only its view. The main editor owns the document.
+enum class PaneKind { Camera, Map, Tools };
 struct AuxiliaryPane {
   virtual ~AuxiliaryPane() = default;
+  virtual PaneKind kind() const {
+    return inspector() ? PaneKind::Tools : PaneKind::Camera;
+  }
   virtual bool inspector() const { return false; }
   virtual bool editing() const { return false; }
   virtual void draw(Canvas &) = 0;
@@ -22,6 +27,9 @@ struct AuxiliaryPane {
 };
 void openAuxiliary(const std::string &title, std::unique_ptr<AuxiliaryPane> pane);
 void closeAuxiliary();
+void closeAuxiliary(PaneKind);
+void suspendAuxiliary();
+bool auxiliaryOpen(PaneKind);
 bool auxiliaryOpen();
 bool playFullscreen(bool);
 bool playMouse(bool);
@@ -32,6 +40,10 @@ struct App {
   virtual void event(const SDL_Event &) = 0;
   virtual bool dirty() const = 0;
   virtual bool save() = 0;
+  virtual std::filesystem::path windowSettings() const { return {}; }
+  virtual bool canRestoreWindows() const { return false; }
+  virtual void restoreWindow(PaneKind) {}
+  virtual void newTexture(const std::string &) {}
   virtual void mediaOpened(const std::string &, bool) {}
   virtual bool modelDirty() const { return false; }
   virtual void modelFile(const std::string &, bool) {}
@@ -55,6 +67,7 @@ struct EventPump {
 };
 int run(App &app, const std::string &title, EventPump *pump = nullptr);
 void requestOpen();
+void requestNewTexture();
 void requestMedia(bool audio);
 void requestModel(bool exporting);
 void requestCloseModel();

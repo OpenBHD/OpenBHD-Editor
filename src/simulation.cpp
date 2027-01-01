@@ -1,5 +1,6 @@
 #include "simulation.hpp"
 #include <algorithm>
+#include <chrono>
 #include <deque>
 #include <stdexcept>
 
@@ -255,7 +256,7 @@ void Simulation::play(const Input &input) {
     throw;
   }
 }
-void Simulation::render(std::vector<uint32_t> &pixels, int width, int height) {
+void Simulation::render(std::vector<uint32_t> &pixels, int width, int height, RenderTiming *timing) {
   state();
   dimensions(width, height);
   auto &implState = *impl;
@@ -269,15 +270,27 @@ void Simulation::render(std::vector<uint32_t> &pixels, int width, int height) {
     implState.equipped = gun.profile.primary;
   }
   pixels.resize(size_t(width) * height);
+  using Clock=std::chrono::steady_clock;
+  bhd::DrawTimes measured;
+  auto start = timing ? Clock::now() : Clock::time_point{};
   auto angle = gun.angle(session.pitch);
   scene.draw(terrain, player, angle, gun.zoom(), width, height, pixels.data(),
-             gun.reload / bhd::Rifle::reloadTime);
+             gun.reload / bhd::Rifle::reloadTime,false,nullptr,timing?&measured:nullptr);
+  auto drawn=timing?Clock::now():Clock::time_point{};
   implState.hud->draw(pixels.data(), width, height, implState.map, player, terrain, gun,
                       scene.status, &scene.positions(), scene.waypoint(), scene.world(),
                       scene.gunPrompt(player, angle),
                       scene.friendlyInSight(terrain, player, angle),
                       scene.slot() == bhd::Scene::Slot::Primary ? -1 : scene.charges(),
                       scene.slot() == bhd::Scene::Slot::Detonator);
+  if(timing){
+    timing->draw=std::chrono::duration<double,std::milli>(drawn-start).count();
+    timing->hud=std::chrono::duration<double,std::milli>(Clock::now()-drawn).count();
+    auto remainder=timing->draw-measured.setup-measured.ground-measured.geometry-
+        measured.occlusion-measured.water-measured.effects;
+    timing->pass={measured.setup,measured.ground,measured.geometry,measured.occlusion,
+        measured.water,measured.effects,std::max(0.,remainder)};
+  }
   for (auto &pixel : pixels)
     pixel |= 0xff000000;
 }
@@ -299,7 +312,7 @@ const Simulation::State &Simulation::step(int, int) { unavailable(); }
 std::optional<Simulation::Actor> Simulation::watch(int) const { unavailable(); }
 std::vector<uint32_t> Simulation::capture(int, int) { unavailable(); }
 void Simulation::play(const Input &) { unavailable(); }
-void Simulation::render(std::vector<uint32_t> &, int, int) { unavailable(); }
+void Simulation::render(std::vector<uint32_t> &, int, int, RenderTiming *) { unavailable(); }
 #endif
 
 Simulation::Simulation() = default;

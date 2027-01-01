@@ -33,7 +33,11 @@ Choose **Dual cameras** to inspect two locations independently. For example, lea
 
 Scroll over the minimap to zoom it separately. Click to center the main camera or drag to pan. Adjust the size and corner in **Customize layout**.
 
-Use **Pop out camera** or **Pop out map** for another window. Close it with Esc or Ctrl+W. **Pop out tools** uses the same extra window for the inspector. Right-click the toolbar to add, remove or reorder commands.
+Open **Pop out camera**, **Pop out map** and **Pop out tools** together. Close a detached window with Esc or Ctrl+W, or choose **Dock all windows**. Right-click the toolbar to add, remove or reorder commands.
+
+Exit normally to remember open windows, sizes and maximized state. Detached windows return when a mission opens. Windows and X11 try to restore positions on the previous display. If a display is missing, the editor fits the window on an available screen. On Wayland the compositor decides where windows appear.
+
+Press **Ctrl+K** and type part of a command or shortcut. Try “profiler” or “hold”. Press Enter to run a match or Tab to edit its shortcut. Press Enter to record a replacement, Backspace to clear a binding and Ctrl+Enter to apply.
 
 Use **Ctrl+1** through **Ctrl+3** to save the main camera and **1** through **3** to recall it. The editor keeps the last ten saved positions across campaign maps. Copies of the same campaign share three slots. In **Help**, choose **Controls** to reassign shortcuts or adjust camera speed. Press Enter to capture a key and Ctrl+Enter to apply.
 
@@ -69,7 +73,7 @@ Use the plus and minus controls to adjust the visible grid and snapping interval
 
 Choose a renderer in **View**. The status bar shows FPS during continuous redraws, resident memory in MiB and the active renderer. It sleeps between interactions, so the FPS field can show two dashes. The renderer label reports fallback to software. OpenGL needs a 3.3 core context. Vulkan uses SDL GPU. Both return pixels, depth and selection data to the editor. If a graphics driver fails, restart in software mode.
 
-Run **Tools** then **Benchmark** at the same window size and camera position when comparing changes. This measures editor drawing, not game frame rate or mission completion.
+Choose **Tools > Benchmark**. Compare an editor camera orbit or a short simulated mission against a saved baseline. See [frame timings](atlas.md#measure-performance) for the graphs and CSV export.
 
 ## Build a mission
 
@@ -78,6 +82,8 @@ Open a campaign map, then choose **File** and **New**. Enter a title. The new mi
 Select a group and open **Scene tools**. Adjust its position or heading together. To reuse a building compound, give the selection a name and choose **Store**. Choose **Place** to stamp a copy. Save the mission to keep the library in the companion `.compounds` file.
 
 For a road or fence, pick a piece, set spacing and choose **Draw**. Click the ground at each bend. Backspace removes the last bend. Check the preview before choosing **Place line**. Undo removes the line as a group.
+
+Use the [map editor](atlas.md) to start a mission on the current terrain or check object density. Open [Waypoints](routes.md) to draw a patrol and order a vehicle to stop and resume.
 
 Choose **Place marker** under **Scene**. For a player start, choose an existing slot to move it or the next slot to add a player. For a waypoint, set the route, arrival radius and loop option. For a destination, choose an unused number and enter the effect name if needed. Choose **Pick location** and click the ground. Esc cancels placement.
 
@@ -105,7 +111,7 @@ Open [Navigation](navigation.md) to inspect the AIN graph. Select a junction and
 
 In **Assets**, use **Model viewer** to inspect a selected object. Use **New model** or drop a file or folder into the editor. The [model guide](model.md) covers supported formats, mesh operations and materials. Check the up axis, normals and scale. Use the UV checker before exporting.
 
-Scrub the timeline to frame zero and choose **Set key**. Move to another frame and change position, yaw or scale. Press Space to play. The ten-second track runs at 20 frames per second. Export a new OBJ and reopen it to check the result. The editor stores rigid keyframes in OBJ comments. Other applications may ignore or strip them. Skeletal animation and MTL files are unsupported.
+Scrub the timeline to frame zero and choose **Set key**. Move to another frame and change position, rotation or scale. Choose linear, smooth or hold interpolation. Set the last frame and playback rate in the [animation editor](model.md). Press Space to play. Export a new OBJ and reopen it to check the result. The editor stores rigid keyframes in OBJ comments. Other applications may ignore or strip them. Skeletal animation and MTL files are unsupported.
 
 See [Textures and dialogue](media.md) for paint controls, PBR maps and voice recording formats.
 

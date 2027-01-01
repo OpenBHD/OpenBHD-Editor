@@ -36,7 +36,8 @@ To watch two locations at once, choose **Dual cameras** in **Window**. Save up t
 | Orbit, pan, zoom | Right drag, middle drag, mouse wheel |
 | Select multiple objects | Ctrl+click or Shift+drag |
 | Find by type, name or serial | Ctrl+F |
-| Find a command | Ctrl+K |
+| Open the command palette | Ctrl+K |
+| Edit the highlighted shortcut | Tab in the palette |
 | Focus selection | F |
 | Copy, paste, duplicate | Ctrl+C, Ctrl+V, Ctrl+D |
 | Paste at the center of the view | Ctrl+Shift+V |
@@ -49,6 +50,13 @@ Open **Help** for tutorials and keyboard settings. Use **Appearance** to switch 
 
 ## Tools
 
+| Waypoint orders | Object density | Mission profiler |
+| --- | --- | --- |
+| [![Route and arrival settings](docs/waypoints.webp)](docs/routes.md) | [![Map heatmap](docs/heatmaps.webp)](docs/atlas.md) | [![Frame timing chart](docs/profiler.webp)](docs/atlas.md#measure-performance) |
+
+- [Map editor](docs/atlas.md) starts a mission on installed terrain, places objects and shows density, slope and elevation.
+- [Waypoints](docs/routes.md) shows route direction and sets speed changes, holds and timed stops.
+
 - **Scene tools** moves groups, stores compounds and places repeated pieces along a path.
 - **Terrain brush** sculpts, smooths and paints the ground.
 - **Mission debugger** pauses on events and tracks actors and objectives.
@@ -60,8 +68,8 @@ Open **Help** for tutorials and keyboard settings. Use **Appearance** to switch 
 - [Graphics and weather](docs/weather.md) previews dawn, daylight, dusk and night. Set visibility in metres.
 - **Dialogue** pairs subtitles and [voice recordings](docs/media.md) with mission events.
 - [Classic export](docs/classic.md) prepares an Instant Action copy for local testing.
-- **Benchmark** measures how quickly the editor draws the scene.
-- **Texture editor** paints BMP and TGA files and generates normal and roughness maps.
+- [Benchmark](docs/atlas.md#measure-performance) graphs editor and mission frame times. Compare a baseline or copy the samples as CSV.
+- [Texture editor](docs/media.md) paints color, height, roughness and metalness. Export a six-map PBR set.
 - **Sound editor** trims, normalizes and fades 16-bit PCM WAV audio. See [Textures and dialogue](docs/media.md) for material settings and voice export.
 
 The optional [MCP server](MCP.md) can inspect missions, take screenshots and edit separate copies or share a live editor window. Normal launches keep it off.

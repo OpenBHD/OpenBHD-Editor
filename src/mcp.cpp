@@ -94,6 +94,7 @@ const std::map<string, editor::Property> fields = {
     {"removeIfMore", editor::Property::RemoveIfMore},
     {"removeIfLess", editor::Property::RemoveIfLess}};
 #include "navigation_mcp.inl"
+#include "routes_mcp.inl"
 #include "cinema_mcp.inl"
 #include "assets_mcp.inl"
 void check(bool);
@@ -152,6 +153,7 @@ Json tools(bool edit, bool live) {
         {{"index", idx}}, {"index"});
     add("mission_inspect", "Read the loaded mission title and counts.", Json::object());
     navigationTools(add,number,false);
+    routesTools(add,number,false);
     cinemaTools(add, number, false);
     add("environment_inspect","Read sky preset, fog distance and available skies.",Json::object());
     add("editor_status", "Session permissions, selection and history.", Json::object());
@@ -172,6 +174,7 @@ Json tools(bool edit, bool live) {
         writing = true;
         if (!live) {assetTools(add,number,writing);modTools(add,number,writing);}
         navigationTools(add,number,true);
+        routesTools(add,number,true);
         cinemaTools(add,number,true);
         add("environment_set","Set the mission sky and fog distance in metres. Zero inherits the preset.",{{"preset",{{"type","string"},{"enum",editor::Document::environments()}}},{"fog",number(0,65535)}},{"preset","fog"});
         const Json code = {{"type", "string"}, {"pattern", "^(BH|TS)[0-9]{2}$"}};
@@ -480,7 +483,8 @@ struct Session {
             return previewTool(name, args, game, code, doc, script, view.landBytes(), revision);
         }
 #endif
-        if(name.rfind("navigation_",0)==0) result=navigationCall(app.navigation,view,doc,name,args);
+        if(name.rfind("route_",0)==0) result=routesCall(doc,name,args);
+        else if(name.rfind("navigation_",0)==0) result=navigationCall(app.navigation,view,doc,name,args);
         else if(name.rfind("cinematic_",0)==0) result=cinemaCall(app.cinema,doc.events(),name,args);
         else if(name=="environment_inspect" || name=="environment_set"){
             if(name=="environment_set")doc.setEnvironment(args.at("preset"),args.at("fog"));

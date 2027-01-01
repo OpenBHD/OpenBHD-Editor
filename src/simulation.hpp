@@ -55,7 +55,11 @@ public:
              const std::vector<uint8_t> &land, int start = 1,
              const std::vector<uint8_t> &models = {});
   void play(const Input &);
-  void render(std::vector<uint32_t> &pixels, int width, int height);
+  struct RenderTiming {
+    double draw=0,hud=0;
+    std::array<double,7> pass{};
+  };
+  void render(std::vector<uint32_t> &pixels, int width, int height, RenderTiming *timing = nullptr);
   void stop();
   bool active() const;
   const State &state() const;
