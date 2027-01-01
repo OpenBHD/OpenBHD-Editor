@@ -104,7 +104,7 @@ void Editor::beginPicker(const string &kind) {
 
 void Editor::campaignFolder(const string &s) {
   menu = -1;
-  auto folder = fs::absolute(fs::u8path(s));
+  auto folder = fs::weakly_canonical(fs::absolute(fs::u8path(s)));
   if (!installed(folder))
     throw std::runtime_error("Select the Black Hawk Down folder containing resource.pff and localres.pff.");
   // Selecting a folder should also work when the user cancels the campaign
@@ -873,6 +873,10 @@ void Editor::event(const SDL_Event &e) {
     return;
   }
   if (choosing) {
+    if (e.type == SDL_EVENT_MOUSE_MOTION) {
+      mx = int(e.motion.x);
+      my = int(e.motion.y);
+    }
     if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)
       choosing = false;
     if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {

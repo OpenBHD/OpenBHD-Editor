@@ -194,12 +194,17 @@ void Editor::draw(Canvas &canvas) {
 
 void Editor::campaigns() {
   rect(0, 0, width, height, p.base);
-  const int x = width / 2 - 410, y = height / 2 - 300;
+  constexpr int column = 398, gap = 24, total = 2 * column + gap;
+  const int row = std::clamp((height - 136) / 17, 28, 32);
+  const int x = (width - total) / 2, y = (height - (17 * row + 116)) / 2;
   const bool creatingProject = pickerKind.rfind("New", 0) == 0;
-  label(x, y - 16, creatingProject ? pickerKind + "    Choose terrain" : "Open campaign mission",
+  drawIcon(*c, creatingProject ? pickerKind : "Campaign", x, y + 3, p.accent);
+  label(x + 24, y + 3, creatingProject ? pickerKind + "    Choose terrain" : "Open campaign mission",
         p.text, true);
-  label(x, y + 10, "Black Hawk Down", p.accent, true);
-  label(x + 425, y + 10, expansion ? "Team Sabre" : "Team Sabre is not installed", p.accent, true);
+  rect(x, y + 29, total, 1, p.line);
+  label(x, y + 40, "Black Hawk Down", p.accent, true);
+  label(x + column + gap, y + 40, expansion ? "Team Sabre" : "Team Sabre is not installed",
+        p.accent, true);
   static const char *items[] = {
       "BH00    Weapons Range South",
       "BH01    Marka Breakdown",
@@ -230,17 +235,27 @@ void Editor::campaigns() {
       "TS10    Gachsaran Oil Field",
       "TS11    Rebel Mountain Stronghold",
   };
-  int i = 0;
-  for (string item : items) {
-    if (i >= 17 && !expansion) break;
-    button(x + (i >= 17 ? 425 : 0), y + 30 + 31 * (i >= 17 ? i - 17 : i), 395, 29, item,
-           "load:" + item.substr(0, 4));
-    ++i;
+  for (int i = 0; i < (expansion ? 28 : 17); ++i) {
+    const string item = items[i];
+    const int left = x + (i >= 17 ? column + gap : 0);
+    const int top = y + 64 + row * (i >= 17 ? i - 17 : i);
+    const int baseline = top + (row - 19) / 2;
+    const bool hot = mx >= left && mx < left + column && my >= top && my < top + row - 3;
+    button(left, top, column, row - 3, "", "load:" + item.substr(0, 4), hot);
+    label(left + 12, baseline, item.substr(0, 4), hot ? p.accent : p.muted, true);
+    rect(left + 66, top + 5, 1, row - 13, p.line);
+    label(left + 80, baseline, item.substr(8), p.text, false, column - 88);
   }
-  label(x + 425, y + 440, pendingGame.u8string(), p.muted, false, 395);
-  button(x + 425, y + 483, 395, 30, "Change BHD folder...", "Select BHD folder");
+  const int footer = y + 64 + 17 * row;
+  rect(x, footer + 9, total, 1, p.line);
+  auto dir = pendingGame.filename();
+  if (dir.empty() || dir == ".")
+    dir = pendingGame.parent_path().filename();
+  label(x, footer + 26, "Game folder", p.muted);
+  label(x + 100, footer + 26, dir.u8string(), p.text, false, total - 440);
+  button(x + total - 322, footer + 19, 200, 30, "Change BHD folder...", "Select BHD folder");
   hits.back().click = [] { requestCampaign(); };
-  button(x + 425, y + 526, 395, 30, "Cancel", "Cancel");
+  button(x + total - 112, footer + 19, 112, 30, "Cancel", "Cancel");
   hits.back().click = [this] { choosing = false; };
 }
 
