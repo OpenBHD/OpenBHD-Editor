@@ -69,7 +69,9 @@ Press **F7** for a viewport test or **Shift+F7** for fullscreen. The test takes 
 | Restart, toggle fullscreen | F6, F11 |
 | Return to editing | Shift+F5. Esc releases a captured pointer and pauses. Press Esc again to stop. |
 
-The development build plays weapons, dialogue, water sounds and music from your game folder. Click the sound button beside **Clear view** to mute the test. Set `BHD_MUTE=1` before starting the editor to keep playtests silent or `BHD_MUSIC=0` to disable only the soundtrack.
+In the development build, a fatal hit cuts to an outside view before the results screen. Press **Shift+F5** to return to editing at any time. A mission can also fail while you are alive, for example after killing a friendly.
+
+The editor plays weapons, dialogue, water sounds and music from your game folder. Campaign music changes as you enter marked areas and when the mission ends. Click the sound button beside **Clear view** to mute the test. Set `BHD_MUTE=1` before starting the editor to keep playtests silent or `BHD_MUSIC=0` to disable only the soundtrack.
 
 **Clear view** reduces fog so you can inspect distant objects. Click it to restore **Mission fog** and check what players will see. Neither setting changes your mission or enemy vision.
 

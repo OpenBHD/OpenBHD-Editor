@@ -89,6 +89,7 @@ static void play(const std::filesystem::path &game) {
     casualty.render(fall, 320, 240);
     for (int i = 0; i < 7; ++i) casualty.advanceEnd(.25);
     casualty.render(ground, 320, 240);
+    check(casualty.capture(320, 240) == ground, "Capture missed the death camera");
     for (int i = 0; i < 7; ++i) casualty.advanceEnd(.25);
     casualty.render(loss, 320, 240);
     check(fall != ground && loss != ground && fall.front() == 0xff000000 &&

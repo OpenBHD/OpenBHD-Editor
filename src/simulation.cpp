@@ -260,6 +260,10 @@ std::vector<uint32_t> Simulation::capture(int width, int height) {
   dimensions(width, height);
   std::vector<uint32_t> pixels(size_t(width) * height);
   auto &s = impl->session;
+  if (impl->failure && (!s.player.alive || impl->endAge >= impl->failure->reveal())) {
+    render(pixels, width, height);
+    return pixels;
+  }
   s.scene.draw(impl->terrain, s.player, s.pitch, 1., width, height, pixels.data());
   for (auto &pixel : pixels)
     pixel |= 0xff000000;
