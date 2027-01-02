@@ -79,6 +79,23 @@ static void play(const std::filesystem::path &game) {
         "Capture advanced the clock or edited the source");
   const auto actor = doc.objects().front();
   check(sim.watch(actor.id).has_value(), "Watch existing SSN");
+  {
+    Simulation casualty;
+    casualty.begin(game, "BH01", doc, "if never then\nkillssn(10000)\nendif", {});
+    check(casualty.step(2).ended && casualty.closing(), "Fatal playtest did not close");
+    const int stopped = casualty.state().tick;
+    std::vector<uint32_t> fall, ground, loss;
+    for (int i = 0; i < 6; ++i) casualty.advanceEnd(.25);
+    casualty.render(fall, 320, 240);
+    for (int i = 0; i < 7; ++i) casualty.advanceEnd(.25);
+    casualty.render(ground, 320, 240);
+    check(casualty.capture(320, 240) == ground, "Capture missed the death camera");
+    for (int i = 0; i < 7; ++i) casualty.advanceEnd(.25);
+    casualty.render(loss, 320, 240);
+    check(fall != ground && loss != ground && fall.front() == 0xff000000 &&
+              ground.back() == 0xff000000 && casualty.state().tick == stopped,
+          "Death camera, letterbox or results screen failed");
+  }
   auto blank = doc.blank("Simulation");
   blank.setStarts(2);
   editor::EventData show, complete;
